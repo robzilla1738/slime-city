@@ -1,0 +1,45 @@
+@export("sound")
+pub fn sound(mut g: Game, mut buf: [f32], rate: f32) {
+    let dt = 1.0 / rate
+    let velocity = abs(g.speed)
+    let gear = min(5.0, (velocity / 8.2).floor())
+    let hz = 31.0 + velocity * 4.4 - gear * 18.0
+    let idle = if g.car < 0 {
+        0.0
+    } else {
+        0.032 + velocity * 0.0026
+    }
+    let siren = if g.heat > 0.0 && g.inside < 0 {
+        0.049
+    } else {
+        0.0
+    }
+    for i in 0usize..buf.len() {
+        g.motor += hz * dt * TAU
+        if g.motor > TAU {
+            g.motor -= TAU
+        }
+        g.sound_t += dt
+        if g.sound_t > 300.0 {
+            g.sound_t = 0.0
+        }
+        let t = g.sound_t
+        let a = g.motor
+        g.noise = g.noise.wrapping_mul(1664525).wrapping_add(1013904223)
+        let noise = (g.noise >> 8 & 65535).to_f32() / 32768.0 - 1.0
+        let engine = (wave(a) + 0.51 * wave(2.0 * a) + 0.41 * wave(a * 4.0) + 0.16 * noise) * idle
+        let alert = wave(t * 4290.0 + 193.0 * wave(t * 6.12)) * siren
+        let shot = (noise * 0.63 + 0.55 * wave(g.bang * 611.0)) * min(1.0, g.bang * g.bang * 22.0)
+        let hit = g.thud * (wave(g.thud * 352.0) + noise * 0.5)
+        let ui = g.ding * 0.25 * wave(g.ding * 3920.0)
+        g.ding = decay(g.ding, dt)
+        g.bang = decay(g.bang, dt)
+        g.thud = decay(g.thud, dt)
+        let mixed = engine + alert + shot + hit + ui
+        buf[i] = if g.mute || g.pause || g.map {
+            0.0
+        } else {
+            mixed / (1.0 + abs(mixed))
+        }
+    }
+}

@@ -1,0 +1,262 @@
+// Positions are in metres, +Z points north. Display-referred palette.
+@copy
+struct Exposure {
+    eye: vec4,
+    right: vec4,
+    up: vec4,
+    front: vec4,
+    light: vec4,
+    anchor: vec4,
+    ride: vec4,
+    effects: vec4,
+}
+
+@copy
+struct Beam {
+    @builtin(position)
+    clip: vec4,
+    @location(0)
+    world: vec3,
+    @location(1)
+    normal: vec3,
+    @location(2)
+    ink: vec4,
+    @location(3)
+    st: vec2,
+}
+
+fn light_space(p: vec3, e: Exposure) -> vec3 {
+    let a = p - e.anchor.xyz
+    let r = cross(vec3(0.0, 1.0, 0.0), e.light.xyz).normalize()
+    vec3(dot(a, r) / 50.0, dot(a, cross(e.light.xyz, r)) / 50.0, 0.5 - dot(a, e.light.xyz) / 350.0)
+}
+
+@gpu(vertex)
+pub fn solar(@location(0) p: vec3, @binding(0, 0) @uniform e: Exposure) -> @builtin(position) vec4 {
+    vec4(light_space(p, e), 1.0)
+}
+
+@gpu(fragment)
+pub fn occlude() -> @location(0) vec4 {
+    vec4(1.0, 1.0, 1.0, 1.0)
+}
+
+@gpu(vertex)
+pub fn lens(@location(0) p: vec3, @location(1) normal: vec3, @location(2) ink: vec4, @location(3) st: vec2, @binding(0, 0) @uniform e: Exposure) -> Beam {
+    let a = p - e.eye.xyz
+    let z = dot(a, e.front.xyz)
+    let clip = vec4(dot(a, e.right.xyz) * e.right.w, -dot(a, e.up.xyz) * e.up.w, z - 0.075, z)
+    Beam { clip: clip, world: p, normal: normal, ink: ink, st: st }
+}
+
+// Sun and marine layer from a single environment map. The clear coat,
+// steel, water and glazing sample the same horizon as the sky pass.
+fn sat(x: f32) -> f32 {
+    clamp(x, 0.0, 1.0)
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = sat((x - a) / (b - a))
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn hash2(p: vec2) -> f32 {
+    let a = fract(p * vec2(0.1031, 0.11369))
+    let b = a + vec2(1.0, 1.0) * dot(a, a.yx + vec2(19.19, 19.19))
+    fract((b.x + b.y) * b.x)
+}
+
+fn mist(p: vec2) -> f32 {
+    let a = floor(p)
+    let w = fract(p)
+    let t = w * w * (vec2(3.0, 3.0) - w * 2.0)
+    mix(mix(hash2(a), hash2(a + vec2(1.0, 0.0)), t.x), mix(hash2(a + vec2(0.0, 1.0)), hash2(a + vec2(1.0, 1.0)), t.x), t.y)
+}
+
+fn sphereUV(d: vec3) -> vec2 {
+    vec2(fract(0.521 + atan2(d.x, d.z) * 0.159155), 0.543 - asin(clamp(d.y, -1.0, 1.0)) * 0.56)
+}
+
+fn env(d: vec3, p: vec3) -> vec3 {
+    let h = 0.04 + 0.22 * hash2(floor(d.xz * 11.0 + p.xz * 0.034))
+    mix(vec3(0.17, 0.17, 0.19), vec3(0.71, 0.76, 0.82), smooth(h - 0.04, h + 0.04, d.y))
+}
+
+fn sample_shade(a: vec3, depth: texture2d<f32>, edge: sampler) -> f32 {
+    let uv = a.xy * vec2(0.5, -0.5) + vec2(0.5, 0.5)
+    let t = vec2(0.00026, 0.00026)
+    let s = vec2(0.00026, -0.00026)
+    let z = a.z - 0.00022
+    let k = smooth(z - 0.00022, z, depth.sample_level(edge, uv + t, 0.0).x) + smooth(z - 0.00022, z, depth.sample_level(edge, uv - t, 0.0).x) + smooth(z - 0.00022, z, depth.sample_level(edge, uv + s, 0.0).x) + smooth(z - 0.00022, z, depth.sample_level(edge, uv - s, 0.0).x)
+    mix(k * 0.25, 0.72, smooth(0.88, 1.0, max(abs(a.x), abs(a.y))))
+}
+
+fn road(p: vec2, c: vec3, v: vec3, surface: vec3) -> vec3 {
+    let q = abs(fract(p / 60.0 + vec2(0.5, 0.5)) - vec2(0.5, 0.5)) * 60.0
+    let x = min(q.x, q.y)
+    let z = max(q.x, q.y)
+    let grit = hash2(floor(p * 85.0))
+    let stain = mist(p * 0.45)
+    let line = abs(x - 0.145)
+    let tire = smooth(1.0, 0.15, abs(abs(x - 2.7) - 0.83))
+    let mut col = surface * 0.91 + vec3(1.0, 1.0, 1.0) * ((grit - 0.5) * 0.017 + (stain - 0.5) * 0.062 - tire * 0.035)
+    if z > 8.0 && x < 0.21 && line < 0.06 {
+        col = vec3(1.0, 0.68, 0.18) * (0.28 + 1.46 * surface.x)
+    }
+    if z > 8.1 && abs(x - 4.95) < 0.053 || z > 5.9 && z < 7.7 && x < 5.35 && fract(x * 1.15) < 0.55 {
+        col = vec3(0.92, 0.87, 0.81) * (0.32 + 1.14 * surface.x)
+    }
+    if x > 6.47 {
+        col *= 0.74
+    }
+    let glint = pow(sat(dot(v, vec3(-0.29, 0.26, -0.925))), 15.0)
+    col + vec3(0.46, 0.39, 0.32) * (glint * (stain * 0.7 + grit * 0.12))
+}
+
+@gpu(fragment)
+pub fn expose(i: Beam, @binding(0, 0) @uniform e: Exposure, @binding(1, 0) atlas: texture2d<f32>, @binding(1, 1) depth: texture2d<f32>, @binding(1, 2) homes: texture2d<f32>, @binding(1, 3) probe: texture2d<f32>, @binding(1, 4) asphalt: texture2d<f32>, @binding(1, 5) body: texture2d<f32>, @binding(1, 6) cloth: texture2d<f32>, @binding(1, 7) goods: texture2d<f32>, @binding(1, 8) leaf: texture2d<f32>, @binding(2, 0) edge: sampler) -> @location(0) vec4 {
+    let p = i.world
+    let v = (e.eye.xyz - p).normalize()
+    let m = floor(i.ink.w + 0.5)
+    let d = (p - e.eye.xyz).len()
+    let mut n = i.normal.normalize()
+    if dot(n, v) < 0.0 {
+        n = -n
+    }
+    let uv = (i.st - vec2(0.5, 0.5)) * 0.997 + vec2(0.5, 0.5)
+    let signuv = vec2(uv.x, (uv.y + m - 20.0) / 16.0)
+    let lod = clamp(log2(d * 0.18), 0.0, 6.0)
+    let label = atlas.sample_level(edge, signuv, clamp(lod, 0.0, 4.0)).xyz
+    let tile = asphalt.sample_level(edge, fract((p.xz + p.yy * 0.066) * 0.194), min(7.0, lod + 1.08)).xyz
+    let r = reflect(-v, n)
+    let fres = pow(1.0 - sat(dot(n, v)), 3.0)
+    let sun = e.light.xyz
+    let diff = sat(dot(n, sun))
+    let sh = sample_shade(light_space(p + n * 0.042, e), depth, edge)
+    let spec = sat(dot(r, sun))
+    let key = vec3(0.74, 0.612, 0.433) * diff * sh
+    let fill = vec3(0.59, 0.64, 0.72) * (0.87 + 0.18 * n.y)
+    let mut base = i.ink.xyz
+    if m == 1.0 {
+        base = road(p.xz, base, v, tile)
+    }
+    if m == 2.0 {
+        let g = abs(fract(p.xz / 1.65) - vec2(0.5, 0.5))
+        base *= 0.48 + tile.x * 1.26 - 0.28 * smooth(0.487, 0.5, max(g.x, g.y))
+    }
+    if m == 3.0 {
+        let clap = fract(p.y * 4.6)
+        base *= 0.91 + clap * 0.09 - 0.16 * smooth(0.87, 0.99, clap)
+    }
+    let mut col = base * (fill + key)
+    if m == 4.0 || m == 5.0 || m == 6.0 {
+        let glow = probe.sample_level(edge, sphereUV(r), 2.0).xyz * env(r, p)
+        if m == 4.0 {
+            col = base * (fill + key + vec3(0.52, 0.35, 0.37) * sat(n.y)) * (0.6 + 0.65 * diff)
+            col = mix(col, glow, 0.12 + 0.48 * fres) + glow * base * 0.3
+        } else if m == 5.0 {
+            col = base * 0.38 + glow * (0.33 + 0.57 * fres)
+        } else {
+            col = glow * 0.98 + vec3(0.13, 0.12, 0.16)
+        }
+        col += vec3(1.3, 0.93, 0.6) * sh * (pow(spec, 145.0) + 0.2 * pow(spec, 13.0))
+    }
+    if m == 7.0 {
+        col = base
+    }
+    if m == 8.0 {
+        let w = p.xz * vec2(0.18, 1.8) + vec2(e.eye.w * 0.28, e.eye.w * 0.53)
+        let wave = mist(w) * 0.67 + mist(w * 2.7) * 0.33
+        let path = smooth(0.25, 0.0, abs(v.x + 0.31))
+        col = mix(vec3(0.09, 0.21, 0.26), vec3(0.79, 0.74, 0.65), wave * wave + path * 0.35)
+        let reflection = probe.sample_level(edge, vec2(sphereUV(-v).x, 0.59 + wave * 0.19), 2.0).xyz
+        col = mix(col, reflection, 0.48) + vec3(1.0, 0.81, 0.55) * smooth(0.56, 0.76, wave) * path
+    }
+    if m == 9.0 {
+        let g = vec2((p.x + p.z) * 0.49, p.y * 0.34)
+        let cell = fract(g)
+        let window = hash2(floor(g))
+        if cell.x < 0.83 && cell.y < 0.68 {
+            col = if window > 0.88 {
+                vec3(1.0, 0.72, 0.41)
+            } else {
+                env(r, p) * 0.38 + base * (0.12 + window * 0.24)
+            }
+        }
+    }
+    if m == 10.0 {
+        col = base * (0.39 + 0.68 * sh + 0.1 * hash2(floor(p.xz * 21.0)))
+    }
+    if m >= 12.0 && m <= 15.0 {
+        let coord = vec2(fract(m * 0.5), floor((m - 12.0) * 0.5) * 0.5) + uv * 0.487 + vec2(0.006, 0.006)
+        let skin = homes.sample_level(edge, coord, clamp(log2(d * 0.079), 0.0, 4.0)).xyz
+        let ao = 1.0 - 0.24 * smooth(0.82, 1.0, uv.y)
+        col = skin * (fill + key) * ao * base
+    }
+    if m >= 16.0 && m <= 19.0 {
+        let uvpaint = body.sample_level(edge, i.st, clamp(log2(d * 0.39), 0.0, 4.2)).xyz
+        let glow = probe.sample_level(edge, sphereUV(r), 1.6).xyz
+        let soft = env(r, p) * glow
+        let lamp = smooth(0.1, 0.47, uvpaint.x - uvpaint.y)
+        let bright = smooth(0.61, 0.91, uvpaint.y)
+        let metal = uvpaint * mix(base, vec3(1.0, 1.0, 1.0), bright) * (0.79 + 0.41 * sh * diff + 0.2 * n.y)
+        col = metal + soft * (0.076 + 0.57 * fres + 0.12 * sat(n.y)) + vec3(1.0, 0.85, 0.67) * sh * pow(spec, 87.0)
+        col = mix(col, uvpaint * vec3(1.95, 1.1, 0.98), lamp)
+        if m == 19.0 {
+            col = uvpaint * (1.21 + 0.35 * sh * diff) + soft * 0.09
+        }
+    }
+    if m >= 20.0 && m < 40.0 {
+        col = label * (0.77 + 0.22 * sh)
+    }
+    if m == 40.0 {
+        let dye = cloth.sample_level(edge, i.st, clamp(log2(d * 0.85), 0.0, 5.0)).xyz
+        col = dye * base * (vec3(0.78, 0.806, 0.84) + key * 0.77 + vec3(0.18, 0.17, 0.15) * n.y)
+        col += vec3(0.35, 0.266, 0.15) * fres * sh * diff
+    }
+    if m >= 41.0 && m <= 44.0 {
+        let coord = vec2(fract((m - 41.0) * 0.5), floor((m - 41.0) * 0.5) * 0.5) + uv * 0.495
+        col = goods.sample_level(edge, coord, lod).xyz * vec3(1.01, 0.97, 0.92) * (0.94 - 0.21 * uv.y)
+    }
+    if m == 45.0 {
+        let foliage = leaf.sample_level(edge, uv, lod)
+        if foliage.w < 0.43 {
+            discard()
+        }
+        col = foliage.xyz * (fill + key * 0.64) * 0.64
+    }
+    if m == 46.0 {
+        let grout = abs(fract(p.xz * 1.48) - vec2(0.5, 0.5))
+        let rim = smooth(0.483, 0.498, max(grout.x, grout.y))
+        col = base * (0.847 + 0.19 * mist(p.xz * 7.3) - 0.35 * rim + 0.29 * tile.x)
+        col *= 1.0 - smooth(2.43, 4.3, max(abs(p.x), p.z)) * 0.74
+    }
+    if m == 47.0 {
+        col = base * (0.69 + mist(p.xy * vec2(2.0, 134.0)) * 0.43)
+    }
+    if m == 1.0 || m == 2.0 {
+        let k = p.xz - e.ride.xy
+        let l = vec2(dot(k, e.ride.zw), dot(k, vec2(-e.ride.w, e.ride.z)))
+        let a = (l / vec2(1.38, 2.89)).len()
+        col *= 0.24 + 0.76 * smooth(0.5, 1.03, a)
+        col += vec3(0.31, 0.025, 0.014) * smooth(2.0, 0.0, (l + vec2(0.0, 2.3)).len()) * e.effects.x
+    }
+    if m == 11.0 {
+        col = probe.sample_level(edge, sphereUV(-v), 0.0).xyz
+    } else {
+        let haze = 1.0 - exp(-d * if m == 8.0 {
+            0.00056
+        } else {
+            0.00175
+        })
+        col = mix(col, vec3(0.96, 0.86, 0.75), haze * 0.711)
+        col += vec3(0.145, 0.106, 0.064) * pow(sat(dot(-v, vec3(0.232, 0.235, 0.944))), 16.0) * smooth(2.0, 44.0, d)
+    }
+    let xy = i.clip.xy / e.effects.zw - vec2(0.5, 0.5)
+    let lum = dot(col, vec3(0.22, 0.69, 0.09))
+    col = mix(vec3(lum, lum, lum), col, 0.874)
+    col = (col - vec3(0.4, 0.4, 0.4)) * 1.086 + vec3(0.411, 0.402, 0.399)
+    col *= 1.0 - 0.51 * dot(xy, xy)
+    col += vec3(1.0, 0.98, 0.96) * (hash2(i.clip.xy) - 0.5) * 0.015
+    vec4(col, 1.0)
+}

@@ -1,0 +1,283 @@
+const LIME: i32 = 0xc5ff42
+
+const WHITE: i32 = 0xfffdf6
+
+const NIGHT: i32 = 0x111423
+
+const BLUE: i32 = 0x61e7ff
+
+const PINK: i32 = 0xff556d
+
+fn diamond(mut h: [f32], x: f32, y: f32, w: f32, c: i32) {
+    cmd(mut h, 7.0, x - w, y, x, y - w, c, 1.0, 2.0)
+    put(mut h, x + w)
+    put(mut h, y)
+    put(mut h, x)
+    put(mut h, y + w)
+}
+
+fn beacon(mut h: [f32], x: f32, y: f32, w: f32) {
+    diamond(mut h, x, y, w + 2.0, NIGHT)
+    diamond(mut h, x, y, w, LIME)
+    diamond(mut h, x, y, w * 0.56, NIGHT)
+    diamond(mut h, x, y, w * 0.21, LIME)
+}
+
+fn label(mut h: [f32], x: f32, y: f32, t: str) {
+    print_at(mut h, x, y, 12.0, WHITE, 0.0, 0.0, 0.0, 1.95, 4.0, t)
+}
+
+fn brand(mut h: [f32], x: f32, y: f32) {
+    heavy(mut h, x, y, 38.0, WHITE, 0.0, "SLIME")
+    heavy(mut h, x + 93.0, y, 38.0, LIME, 0.0, "CITY")
+}
+
+fn star(mut h: [f32], x: f32, y: f32, r: f32, c: i32) {
+    for i in 0i32..5i32 {
+        let a = i.to_f32() * TAU / 5.0
+        tri(mut h, x + a.sin() * r, y - a.cos() * r, x + (a + 2.513).sin() * r, y - (a + 2.513).cos() * r, x + (a - 2.513).sin() * r, y - (a - 2.513).cos() * r, c, 1.0)
+    }
+}
+
+fn district_name(p: vec3) -> str {
+    if p.z > 132.0 {
+        return "FISHERMAN'S WHARF"
+    }
+    if p.x < -100.0 {
+        return "THE PRESIDIO"
+    }
+    if p.x > 102.0 {
+        return "NORTH BEACH"
+    }
+    if p.z > 14.0 {
+        return "THE MARINA"
+    }
+    if p.z < -120.0 {
+        return "NOB HILL"
+    }
+    "RUSSIAN HILL"
+}
+
+fn mini(mut h: [f32], g: Game, x: f32, y: f32, m: f32, big: bool) {
+    let p = if big {
+        rise(0.0)
+    } else {
+        g.p
+    }
+    let z = if big {
+        0.0
+    } else {
+        g.follow
+    }
+    let radius = 84.0
+    if !big {
+        circle(mut h, x, y, radius + 5.0, NIGHT, 0.76, 0.0)
+        circle(mut h, x, y, radius + 1.5, WHITE, 0.69, 1.5)
+        cmd(mut h, 5.0, x, y, radius, 0.0, NIGHT, 1.0, 0.0)
+    }
+    cmd(mut h, 8.0, x, y, 0.0, 0.0, NIGHT, 1.0, -z)
+    let u = -p.x * m
+    let v = p.z * m
+    rect(mut h, u - 282.0 * m, v - 277.0 * m, 564.0 * m, 524.0 * m, 0x225170, 0.92, 0.0)
+    rect(mut h, u - 255.0 * m, v - 198.0 * m, 510.0 * m, 428.0 * m, 0x1f2232, 0.98, 9.0)
+    for i in 0i32..5i32 {
+        rect(mut h, u + (i.to_f32() * 104.0 - 217.0) * m, v - 262.0 * m, 18.0 * m, 65.0 * m, 0x576271, 1.0, 1.0)
+    }
+    for i in 0i32..9i32 {
+        let a = u + (i.to_f32() - 4.0) * 60.0 * m
+        line(mut h, a, v - 187.0 * m, a, v + 187.0 * m, 0x77788a, 1.0, 11.0 * m)
+    }
+    for i in 0i32..7i32 {
+        let a = v + (i.to_f32() - 3.0) * 60.0 * m
+        line(mut h, u - 246.0 * m, a, u + 246.0 * m, a, 0x77788a, 1.0, 11.0 * m)
+    }
+    for i in 0i32..8i32 {
+        for j in 0i32..6i32 {
+            let a = u + ((i.to_f32() - 4.0) * 60.0 + 7.0) * m
+            let l = v + ((j.to_f32() - 3.0) * 60.0 + 7.0) * m
+            rect(mut h, a, l, 46.0 * m, 46.0 * m, 0x333849, 1.0, 3.0)
+            line(mut h, a + 23.0 * m, l, a + 23.0 * m, l + 46.0 * m, 0x535668, 1.0, 1.4 * m)
+            for t in 1i32..3i32 {
+                line(mut h, a, l + t.to_f32() * 15.3 * m, a + 46.0 * m, l + t.to_f32() * 15.3 * m, 0x272c3b, 1.0, 1.7 * m)
+            }
+        }
+    }
+    let goal = waypoint(g.job)
+    let gx = u + goal.x * m
+    let gy = v - goal.z * m
+    let px = u + g.p.x * m
+    let py = v - g.p.z * m
+    let start = u + (g.p.x - lane(g.p.x)) * m
+    let edge = u + (goal.x - lane(goal.x)) * m
+    let cross_st = v - (goal.z - lane(goal.z)) * m
+    let pivot = if abs(start - edge) < 1.0 {
+        gy
+    } else {
+        cross_st
+    }
+    line(mut h, px, py, start, py, LIME, 1.0, 3.7)
+    line(mut h, start, py, start, pivot, LIME, 1.0, 3.7)
+    line(mut h, start, pivot, edge, pivot, LIME, 1.0, 3.7)
+    line(mut h, edge, pivot, edge, gy, LIME, 1.0, 3.7)
+    line(mut h, edge, gy, gx, gy, LIME, 1.0, 3.7)
+    for i in 0i32..4i32 {
+        let a = u + shop_x(i) * m
+        let l = v - shop_z(i) * m
+        circle(mut h, a, l, 9.0, NIGHT, 1.0, 0.0)
+        circle(mut h, a, l, 7.4, BLUE, 1.0, 0.0)
+        print_at(mut h, a, l, 10.0, NIGHT, 1.0, 1.0, 0.0, 0.0, 0.0, match i {
+            0 => "D",
+            1 => "A",
+            2 => "S",
+            _ => "J",
+        })
+    }
+    for i in 27i32..30i32 {
+        let c = g.cars[i]
+        if c.p.z < 220.0 {
+            circle(mut h, u + c.p.x * m, v - c.p.z * m, 5.0, if (g.time * 13.0).sin() > 0.0 {
+                PINK
+            } else {
+                BLUE
+            }, 1.0, 0.0)
+        }
+    }
+    beacon(mut h, gx, gy, 10.0)
+    cmd(mut h, 8.0, px, py, 0.0, 0.0, NIGHT, 1.0, g.yaw)
+    tri(mut h, 0.0, -15.0, 11.0, 12.0, -11.0, 12.0, NIGHT, 1.0)
+    tri(mut h, 0.0, -11.0, -8.0, 9.0, 8.0, 9.0, WHITE, 1.0)
+    tri(mut h, 0.0, 5.0, -9.0, 10.0, 9.0, 10.0, NIGHT, 1.0)
+    restore(mut h)
+    restore(mut h)
+    if !big {
+        restore(mut h)
+        let a = x - z.sin() * radius
+        let l = y - z.cos() * radius
+        circle(mut h, a, l, 9.0, NIGHT, 1.0, 0.0)
+        letters(mut h, a, l, 11.0, WHITE, 1.0, "N")
+        if (goal - g.p).len() * m > radius {
+            let heading = atan2(goal.x - g.p.x, goal.z - g.p.z) - z
+            beacon(mut h, x + heading.sin() * (radius - 13.0), y - heading.cos() * (radius - 13.0), 8.0)
+        }
+    }
+}
+
+fn vitals(mut h: [f32], g: Game, x: f32, y: f32) {
+    rect(mut h, x, y, 182.0, 19.0, NIGHT, 0.79, 6.0)
+    rect(mut h, x + 9.0, y + 4.0, 3.0, 11.0, LIME, 1.0, 0.3)
+    rect(mut h, x + 5.0, y + 8.0, 11.0, 3.0, LIME, 1.0, 0.3)
+    rect(mut h, x + 96.0, y + 4.5, 10.0, 7.5, BLUE, 1.0, 1.5)
+    tri(mut h, x + 96.0, y + 11.0, x + 101.0, y + 15.0, x + 106.0, y + 11.0, BLUE, 1.0)
+    for i in 0i32..2i32 {
+        let a = x + 21.0 + i.to_f32() * 90.0
+        let health = if i == 0 {
+            g.hp
+        } else {
+            g.vest
+        }
+        rect(mut h, a, y + 6.5, 64.0, 6.0, WHITE, 0.25, 1.4)
+        rect(mut h, a, y + 6.5, 0.64 * health, 6.0, if i == 0 {
+            if g.hp < 25.0 {
+                PINK
+            } else {
+                LIME
+            }
+        } else {
+            BLUE
+        }, 1.0, 1.4)
+    }
+}
+
+fn speedo(mut h: [f32], g: Game, x: f32, y: f32) {
+    let speed = abs(g.speed)
+    let mph = (speed * 2.237).trunc_i32()
+    let gear = min(6, 1 + (speed / 8.2).trunc_i32())
+    let rev = 0.125 + min(0.875, (speed - (gear - 1).to_f32() * 8.2) * 0.104)
+    let model = g.cars[g.car].model % 3
+    let title = match model {
+        0 => "VELOCE  GT",
+        1 => "SIERRA  LX",
+        _ => "MARINA  RS",
+    }
+    print_at(mut h, x, y - 119.0, 13.0, WHITE, 2.0, 0.0, 0.0, 2.5, 4.0, title)
+    for i in 0i32..22i32 {
+        let u = x - 182.0 + i.to_f32() * 8.35
+        let pct = i.to_f32() / 22.0
+        let c = if i >= 18 {
+            PINK
+        } else {
+            LIME
+        }
+        line(mut h, u, y - 13.0, u + 3.5, y - 22.0, NIGHT, 0.6, 5.5)
+        line(mut h, u, y - 13.0, u + 3.5, y - 22.0, if pct < rev {
+            c
+        } else {
+            WHITE
+        }, if pct < rev {
+            1.0
+        } else {
+            0.39
+        }, 4.5)
+    }
+    number(mut h, x - 45.0, y - 58.0, 68.0, WHITE, 2.0, 1.0, mph, 3, "", "")
+    heavy(mut h, x, y - 42.0, 19.0, LIME, 2.0, "MPH")
+    rect(mut h, x - 32.0, y - 84.0, 32.0, 25.0, NIGHT, 0.76, 5.0)
+    if g.speed < -0.1 {
+        heavy(mut h, x - 16.0, y - 71.0, 16.0, WHITE, 1.0, "R")
+    } else {
+        number(mut h, x - 16.0, y - 71.0, 16.0, WHITE, 1.0, 1.0, gear, 1, "", "")
+    }
+    rect(mut h, x - 188.0, y - 2.0, 188.0, 6.0, NIGHT, 0.74, 2.0)
+    rect(mut h, x - 188.0, y - 2.0, 188.0 * g.boost, 5.0, BLUE, 1.0, 2.0)
+}
+
+fn hint(mut h: [f32], x: f32, y: f32, key: str, s: str) {
+    let width = max(22.0, key.len().to_f32() * 9.0 + 10.0)
+    rect(mut h, x, y - 11.0, width, 22.0, WHITE, 0.93, 4.0)
+    print_at(mut h, x + width * 0.5, y, 13.0, NIGHT, 1.0, 0.0, 0.0, 0.0, 0.0, key)
+    letters(mut h, x + width + 8.0, y, 14.0, WHITE, 0.0, s)
+}
+
+fn prompt(mut h: [f32], x: f32, y: f32, key: str, s: str) {
+    let size = 65.0 + s.len().to_f32() * 7.1
+    rect(mut h, x - size * 0.5, y - 19.0, size, 38.0, NIGHT, 0.91, 7.0)
+    hint(mut h, x - size * 0.5 + 13.0, y, key, s)
+}
+
+fn task(mut h: [f32], g: Game, x: f32, y: f32) {
+    rect(mut h, x, y, 283.0, 61.0, NIGHT, 0.76, 7.0)
+    beacon(mut h, x + 26.0, y + 30.0, 12.0)
+    print_at(mut h, x + 49.0, y + 18.0, 13.0, LIME, 0.0, 0.0, 0.0, 1.66, 0.0, job_title(g.job))
+    letters(mut h, x + 49.0, y + 41.0, 15.0, WHITE, 0.0, objective(g.job))
+    if g.clock > 0.0 {
+        number(mut h, x + 270.0, y + 18.0, 15.0, if g.clock < 16.0 {
+            PINK
+        } else {
+            WHITE
+        }, 2.0, 0.0, g.clock.ceil().trunc_i32(), 1, "", "s")
+    }
+}
+
+fn marker(mut h: [f32], g: Game, e: Exposure, w: f32, d: f32) {
+    let dest = waypoint(g.job)
+    let v = dest - e.eye.xyz + rise(2.46)
+    let range = distance(g.p, dest)
+    let along = v.dot(e.front.xyz)
+    let sx = v.dot(e.right.xyz) * e.right.w
+    let sy = v.dot(e.up.xyz) * e.up.w
+    let x = clamp(w * 0.5 * (1.0 + sx / max(along, 0.1)), 34.0, w - 34.0)
+    let y = if along < 0.0 {
+        d * 0.48
+    } else {
+        clamp(d * 0.5 * (1.0 - sy / along) - 70.0, if x < 340.0 || x > w - 220.0 {
+            202.0
+        } else {
+            119.0
+        }, d * 0.65)
+    }
+    if range > 4.6 {
+        beacon(mut h, x, y, 15.0)
+        number(mut h, x, y - 31.0, 15.0, WHITE, 1.0, 0.0, range.trunc_i32(), 1, "", " m")
+        tri(mut h, x - 5.0, y + 21.0, x + 5.0, y + 21.0, x, y + 27.0, LIME, 1.0)
+    }
+}

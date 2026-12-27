@@ -1,0 +1,446 @@
+fn note(n: i32) -> str {
+    match n {
+        1 => "Slow down to exit",
+        2 => "Move closer to a stopped car",
+        3 => "Package on board  /  Head to June's",
+        4 => "Delivered  +$850   /   Sprint unlocked",
+        5 => "Not enough cash",
+        6 => "Armed and stocked",
+        7 => "New paint applied",
+        8 => "All patched up",
+        9 => "Time's up  /  Try again",
+        10 => "Sprint complete   +$1,400",
+        11 => "Walk up to a shop door",
+        12 => "Register is empty",
+        13 => "Cash taken   +$460   /   Lose the patrol",
+        14 => "Already full",
+        15 => "Out of ammo  /  Visit Pacific Arms",
+        16 => "Patrol evaded",
+        17 => "Back on Russian Hill",
+        _ => "",
+    }
+}
+
+fn offer(g: Game) -> str {
+    match g.inside {
+        0 => if g.job == 0 {
+            "Collect delivery"
+        } else {
+            "Restore health   $35"
+        },
+        1 => if g.owned == 1 {
+            "Pump shotgun   $400"
+        } else if g.owned == 2 {
+            "Carbine   $650"
+        } else {
+            "All ammo   $95"
+        },
+        2 => "Respray last car   $180",
+        _ => if g.job == 1 {
+            "Hand over package"
+        } else {
+            "Body armor   $80"
+        },
+    }
+}
+
+fn touch_pos(i: i32, w: f32, d: f32) -> vec2 {
+    match i {
+        0 => vec2(57.0, d - 72.0),
+        1 => vec2(181.0, d - 72.0),
+        2 => vec2(w - 60.0, d - 72.0),
+        3 => vec2(w - 157.0, d - 61.0),
+        4 => vec2(w - 174.0, d - 156.0),
+        5 => vec2(w - 60.0, d - 178.0),
+        6 => vec2(w - 57.0, d - 272.0),
+        7 => vec2(w - 147.0, d - 255.0),
+        8 => vec2(119.0, d - 158.0),
+        9 => vec2(w - 48.0, 145.0),
+        _ => vec2(w - 130.0, 145.0),
+    }
+}
+
+fn touch_key(i: i32, g: Game) -> i32 {
+    match i {
+        0 => 37,
+        1 => 39,
+        2 => 87,
+        3 => 83,
+        4 => 32,
+        5 => 70,
+        6 => 69,
+        7 => if g.inside >= 0 {
+            71
+        } else if g.car >= 0 {
+            67
+        } else {
+            81
+        },
+        8 => 16,
+        9 => 80,
+        _ => 77,
+    }
+}
+
+fn touch_name(i: i32, g: Game) -> str {
+    match i {
+        0 => "<",
+        1 => ">",
+        2 => if g.car >= 0 {
+            "GAS"
+        } else {
+            "GO"
+        },
+        3 => if g.car >= 0 {
+            "BRAKE"
+        } else {
+            "BACK"
+        },
+        4 => if g.car >= 0 {
+            "SLIDE"
+        } else {
+            "FIRE"
+        },
+        5 => if g.car >= 0 || g.inside >= 0 {
+            "EXIT"
+        } else {
+            "CAR"
+        },
+        6 => "USE",
+        7 => if g.inside >= 0 {
+            "ROB"
+        } else if g.car >= 0 {
+            "CAM"
+        } else {
+            "GUN"
+        },
+        8 => if g.car >= 0 {
+            "BOOST"
+        } else {
+            "RUN"
+        },
+        9 => "II",
+        _ => "MAP",
+    }
+}
+
+fn touch_input(mut g: Game, mut k: [f32], w: f32, d: f32, scale: f32) {
+    if g.touch {
+        for i in 0i32..11i32 {
+            let code = touch_key(i, g)
+            k[code] = 0.0
+        }
+        k[67] = 0.0
+        k[71] = 0.0
+        k[81] = 0.0
+    }
+    for t in 0i32..5i32 {
+        let id = 520 + t * 4
+        if k[id] > 0.0 || k[id + 3] > 0.0 {
+            g.touch = true
+            let point = vec2(k[id + 1], k[id + 2]) * (k[517] / scale)
+            for i in 0i32..11i32 {
+                if (point - touch_pos(i, w, d)).len() < 41.0 {
+                    let key = touch_key(i, g)
+                    k[key] = 1.0
+                    if k[id + 3] > 0.0 {
+                        k[256 + key] = 1.0
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn touch_pad(mut h: [f32], g: Game, w: f32, d: f32) {
+    for i in 0i32..11i32 {
+        let p = touch_pos(i, w, d)
+        if (i >= 9 || !g.pause && !g.map) && !(i == 6 && g.car >= 0) {
+            let r = if i == 2 {
+                44.0
+            } else if i >= 9 {
+                28.0
+            } else {
+                34.0
+            }
+            circle(mut h, p.x, p.y, r, NIGHT, 0.68, 0.0)
+            circle(mut h, p.x, p.y, r, if i == 2 {
+                LIME
+            } else {
+                WHITE
+            }, 0.71, 1.8)
+            heavy(mut h, p.x, p.y + 2.0, if i < 2 {
+                25.0
+            } else {
+                16.0
+            }, WHITE, 1.0, touch_name(i, g))
+        }
+    }
+}
+
+fn menu(mut h: [f32], g: Game, w: f32, d: f32) {
+    let x = w * 0.5
+    let y = d * 0.5
+    rect(mut h, 0.0, 0.0, w, d, NIGHT, 0.86, 0.0)
+    if !g.map {
+        brand(mut h, 34.0, 43.0)
+    }
+    if g.map {
+        let small = w < 1040.0
+        let m = if small {
+            0.87
+        } else {
+            1.13
+        }
+        let a = if small {
+            x
+        } else {
+            x - 116.0
+        }
+        let v = if small {
+            y - 152.0
+        } else {
+            y
+        }
+        mini(mut h, g, a, v, m, true)
+        if !small {
+            brand(mut h, a - 273.0 * m, v - 264.0 * m + 32.0)
+        }
+        let left = if small {
+            x - 141.0
+        } else {
+            x + 225.0
+        }
+        let top = if small {
+            v + 276.0
+        } else {
+            y - 208.0
+        }
+        heavy(mut h, left, top, 38.0, WHITE, 0.0, "SAN FRANCISCO")
+        task(mut h, g, left, top + 39.0)
+        for i in 0i32..4i32 {
+            let l = top + 143.0 + i.to_f32() * 57.0
+            circle(mut h, left + 14.0, l, 12.0, BLUE, 1.0, 0.0)
+            print_at(mut h, left + 14.0, l, 13.0, NIGHT, 1.0, 1.0, 0.0, 0.0, 0.0, match i {
+                0 => "D",
+                1 => "A",
+                2 => "S",
+                _ => "J",
+            })
+            label(mut h, left + 39.0, l - 9.0, store_name(i))
+            letters(mut h, left + 39.0, l + 11.0, 15.0, 0xbfcbe0, 0.0, match i {
+                0 => "Delivery pickup & health",
+                1 => "Weapons & ammunition",
+                2 => "Vehicle resprays",
+                _ => "Delivery drop & body armor",
+            })
+        }
+        hint(mut h, left, top + 389.0, "M", "Close map")
+    } else {
+        heavy(mut h, x, y - 227.0, 68.0, LIME, 1.0, "PAUSED")
+        for i in 0i32..10i32 {
+            let l = y - 152.0 + i.to_f32() * 33.0
+            let key = match i {
+                0 => "WASD",
+                1 => "SHIFT",
+                2 => "SPACE",
+                3 => "F",
+                4 => "E",
+                5 => "Q",
+                6 => "C",
+                7 => "R",
+                8 => "M",
+                _ => "T",
+            }
+            let text = match i {
+                0 => "Drive or walk  /  Arrow keys to steer or turn",
+                1 => "Boost or sprint",
+                2 => "Handbrake or shoot  /  Click to fire",
+                3 => "Enter or exit a vehicle  /  Leave shop",
+                4 => "Enter shop or buy  /  G to rob at counter",
+                5 => "Look back or cycle guns  /  1 - 3 to select",
+                6 => "Switch camera  /  Drag to look around",
+                7 => "Reload  /  Visit Pacific Arms for more ammo",
+                8 => "City map  /  H to hide HUD  /  V for sound",
+                _ => "Return to Russian Hill",
+            }
+            hint(mut h, x - 214.0, l, key, text)
+        }
+        hint(mut h, x - 64.0, y + 216.0, "P", "Resume")
+    }
+    if g.touch {
+        touch_pad(mut h, g, w, d)
+    }
+}
+
+fn display(mut h: [f32], g: Game, e: Exposure, w: f32, d: f32) {
+    if g.map || g.pause {
+        menu(mut h, g, w, d)
+        return
+    }
+    if g.photo {
+        return
+    }
+    let x = w * 0.5
+    let y = d * 0.5
+    let in_car = g.car >= 0
+    let shop = g.inside >= 0
+    let compact = w < 1024.0
+    if g.harm > 0.0 {
+        for i in 0i32..12i32 {
+            let t = i.to_f32() * 4.0
+            rect(mut h, 0.0, t, w, 4.0, PINK, g.harm * (1.0 - t / 48.0), 0.0)
+            rect(mut h, 0.0, d - t - 4.0, w, 4.0, PINK, g.harm * (1.0 - t / 48.0), 0.0)
+        }
+    }
+    brand(mut h, 34.0, 47.0)
+    if !shop {
+        task(mut h, g, 32.0, 82.0)
+    } else {
+        rect(mut h, 30.0, 87.0, 265.0, 58.0, NIGHT, 0.79, 6.0)
+        heavy(mut h, 47.0, 116.0, 24.0, LIME, 0.0, store_name(g.inside))
+    }
+    number(mut h, w - 31.0, 49.0, 31.0, WHITE, 2.0, 1.0, g.money, 1, "$", "")
+    let n = stars(g.heat)
+    for i in 0i32..5i32 {
+        let l = w - 144.0 + i.to_f32() * 25.0
+        star(mut h, l, 88.0, 13.0, NIGHT)
+        star(mut h, l, 88.0, 10.4, if i < n {
+            if (g.time * 9.0).sin() > 0.0 {
+                PINK
+            } else {
+                BLUE
+            }
+        } else {
+            0xb4afb4
+        })
+        if i >= n {
+            star(mut h, l, 88.0, 6.6, 0x282637)
+        }
+    }
+    if n > 0 {
+        rect(mut h, w - 158.0, 109.0, g.heat * 3.15, 3.0, PINK, 1.0, 1.0)
+    }
+    if !shop {
+        if !g.touch {
+            mini(mut h, g, 123.0, d - 156.0, 0.82, false)
+            vitals(mut h, g, 32.0, d - 50.0)
+            if !compact {
+                label(mut h, 228.0, d - 109.0, district_name(g.p))
+                letters(mut h, 228.0, d - 89.0, 14.0, WHITE, 0.0, "San Francisco, CA")
+            }
+        } else {
+            vitals(mut h, g, 31.0, 170.0)
+        }
+        marker(mut h, g, e, w, d)
+        if in_car {
+            if !g.touch {
+                speedo(mut h, g, w - 37.0, d - 40.0)
+            } else {
+                number(mut h, w - 36.0, 210.0, 31.0, WHITE, 2.0, 1.0, (abs(g.speed) * 2.237).trunc_i32(), 1, "", " MPH")
+            }
+        } else {
+            let t = if g.touch {
+                204.0
+            } else {
+                d - 63.0
+            }
+            let i = g.weapon
+            heavy(mut h, w - 36.0, t - 52.0, 22.0, WHITE, 2.0, gun(i))
+            number(mut h, w - 86.0, t, 46.0, WHITE, 2.0, 1.0, g.rounds[i], 2, "", "")
+            number(mut h, w - 30.0, t + 7.0, 17.0, LIME, 2.0, 0.0, g.reserve[i], 1, "/ ", "")
+            if g.reload > 0.0 {
+                label(mut h, x - 43.0, y + 40.0, "RELOADING")
+            }
+            let target = if g.hit > 0.0 {
+                PINK
+            } else {
+                WHITE
+            }
+            for j in 0i32..4i32 {
+                let a = j.to_f32() * PI * 0.5 + if g.hit > 0.0 {
+                    0.78
+                } else {
+                    0.0
+                }
+                let v = 6.0 + g.fire * 18.0
+                line(mut h, x + a.cos() * v, y + a.sin() * v, x + a.cos() * (v + 6.0), y + a.sin() * (v + 6.0), NIGHT, 0.68, 3.4)
+                line(mut h, x + a.cos() * v, y + a.sin() * v, x + a.cos() * (v + 6.0), y + a.sin() * (v + 6.0), target, 1.0, 1.7)
+            }
+            circle(mut h, x, y, 1.6, target, 1.0, 0.0)
+        }
+    }
+    let bottom = d - if g.touch {
+        235.0
+    } else if shop {
+        147.0
+    } else {
+        118.0
+    }
+    if shop {
+        if counter(g) {
+            prompt(mut h, x, bottom, "E", offer(g))
+            prompt(mut h, x, bottom + 44.0, "G", if g.loot > 0.0 {
+                "Register empty"
+            } else {
+                "Rob register"
+            })
+        } else {
+            prompt(mut h, x, bottom, "W", "Walk to the counter")
+        }
+    } else if in_car && distance(g.p, waypoint(g.job)) < 17.0 && g.job < 2 {
+        prompt(mut h, x, bottom, "F", "Stop and exit car")
+    } else if !in_car {
+        if doorway(g.p) >= 0 {
+            prompt(mut h, x, bottom, "E", store_name(doorway(g.p)))
+        } else if nearest(g) >= 0 {
+            prompt(mut h, x, bottom, "F", "Enter car")
+        }
+    }
+    if !g.touch && !compact {
+        rect(mut h, x - 243.0, d - 66.0, 486.0, 43.0, NIGHT, 0.63, 9.0)
+        hint(mut h, x - 225.0, d - 44.5, "WASD", if in_car {
+            "Drive"
+        } else {
+            "Move"
+        })
+        hint(mut h, x - 111.0, d - 44.5, "F", if shop {
+            "Leave"
+        } else if in_car {
+            "Exit car"
+        } else {
+            "Car"
+        })
+        hint(mut h, x - 17.0, d - 44.5, if in_car {
+            "C"
+        } else {
+            "E"
+        }, if in_car {
+            "Camera"
+        } else {
+            "Use"
+        })
+        hint(mut h, x + 81.0, d - 44.5, if shop {
+            "G"
+        } else {
+            "M"
+        }, if shop {
+            "Rob"
+        } else {
+            "Map"
+        })
+        hint(mut h, x + 153.0, d - 44.5, "P", "Pause")
+    }
+    if g.linger > 0.0 {
+        rect(mut h, x - 172.0, 40.0, 344.0, 41.0, NIGHT, 0.88, 6.0)
+        letters(mut h, x, 60.0, 16.0, LIME, 1.0, note(g.note))
+    }
+    if g.touch {
+        touch_pad(mut h, g, w, d)
+    }
+    if g.busted > 0.0 {
+        rect(mut h, 0.0, 0.0, w, d, NIGHT, 0.78, 0.0)
+        heavy(mut h, x, y, 80.0, PINK, 1.0, "DOWN & OUT")
+        letters(mut h, x, y + 77.0, 18.0, WHITE, 1.0, "Hospital bill   -$200")
+    }
+}

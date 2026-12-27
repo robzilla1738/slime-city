@@ -1,0 +1,193 @@
+// A compressed postcard of the northwest waterfront. The flat landings
+// at each cross street ease into the next hill over a short transition.
+fn lane(x: f32) -> f32 {
+    x - 60.0 * (x / 60.0 + 0.5).floor()
+}
+
+fn grade(z: f32) -> f32 {
+    let a = clamp(z, -180.0, 180.0)
+    let u = lane(a)
+    let v = max(abs(u) - 7.0, 0.0)
+    let slope = if v < 4.0 {
+        v * v * 0.125
+    } else {
+        v - 2.0
+    }
+    let index = (180.0 - a + u) / 60.0
+    let sign = if u > 0.0 {
+        -1.0
+    } else {
+        1.0
+    }
+    (index + sign * slope / 42.0) * 8.4
+}
+
+fn street(x: f32, z: f32) -> vec3 {
+    vec3(x, grade(z), z)
+}
+
+fn gradient(z: f32) -> f32 {
+    (grade(z + 1.0) - grade(z - 1.0)) * 0.5
+}
+
+fn stripe(mut b: [f32], x: f32, z: f32, w: f32, d: f32, y: f32, c: vec4) {
+    let a = street(x, z) + rise(y)
+    let v = street(x, z + d) + rise(y)
+    quad(mut b, a, a + dx(w), v + dx(w), v, c)
+}
+
+fn paving(mut b: [f32]) {
+    for j in 0i32..198i32 {
+        let z = j.to_f32() * 2.0 - 198.0
+        stripe(mut b, -258.0, z, 516.0, 2.0, 0.0, ink(0x595566, 1.0))
+    }
+    stripe(mut b, -258.0, 188.0, 516.0, 10.0, 0.15, ink(0xd5c6a7, 2.0))
+    block(mut b, vec3(0.0, -1.3, 198.0), 520.0, 3.0, 0.36, flat(0x685961))
+    for i in 0i32..129i32 {
+        let a = vec3(i.to_f32() * 4.0 - 258.0, 0.0, 196.0)
+        block(mut b, a + rise(0.64), 0.14, 1.25, 0.14, flat(0x334056))
+        for j in 0i32..3i32 {
+            block(mut b, a + rise(0.51 + j.to_f32() * 0.35) + dx(2.0), 4.0, 0.059, 0.08, flat(0x455569))
+        }
+    }
+    for i in 0i32..5i32 {
+        let p = vec3(i.to_f32() * 104.0 - 208.0, 0.0, 230.0)
+        block(mut b, p - rise(0.3), 18.0, 0.9, 65.0, flat(0x8e6c59))
+        for j in 0i32..9i32 {
+            for k in 0i32..2i32 {
+                block(mut b, p + vec3(k.to_f32() * 18.0 - 9.0, -0.5, j.to_f32() * 8.0 - 32.0), 0.5, 3.0, 0.5, flat(0x724a41))
+            }
+        }
+    }
+}
+
+fn span(mut b: [f32]) {
+    let orange = flat(0xd73613)
+    let red = flat(0xb32814)
+    // Two art deco towers. Pairs of rails step in towards their crowns.
+    for i in 0i32..2i32 {
+        let o = vec3(i.to_f32() * 208.0 - 119.0, 0.0, 450.0)
+        block(mut b, o, 27.0, 10.0, 16.0, flat(0x735762))
+        for j in 0i32..2i32 {
+            let x = j.to_f32() * 18.0 - 9.0
+            for l in 0i32..3i32 {
+                block(mut b, o + vec3(x, 57.5, 0.0), 6.1 - l.to_f32() * 1.4, 115.0 + l.to_f32() * 1.2, 4.8 + l.to_f32() * 1.3, orange)
+            }
+            block(mut b, o + vec3(x, 117.0, 0.0), 1.8, 0.6, 1.8, ink(0xff3816, 7.0))
+        }
+        for h in 0i32..6i32 {
+            let y = if h == 0 {
+                23.0
+            } else {
+                28.0 + h.to_f32() * 16.5
+            }
+            block(mut b, o + rise(y), 18.5, 3.6, 4.1, orange)
+            block(mut b, o + rise(y - 1.6), 18.5, 0.6, 4.5, red)
+        }
+    }
+    block(mut b, vec3(-15.0, 27.0, 450.0), 710.0, 4.0, 20.0, red)
+    for j in 0i32..2i32 {
+        let z = 441.0 + 18.0 * j.to_f32()
+        for k in 0i32..3i32 {
+            let mut last = vec3(0.0, 0.0, 0.0)
+            for i in 0i32..45i32 {
+                let t = i.to_f32() / 44.0
+                let a = if k == 0 {
+                    t - 1.0
+                } else if k == 1 {
+                    t
+                } else {
+                    2.0 - t
+                }
+                let h = if k == 1 {
+                    34.0 + 81.0 * (2.0 * t - 1.0) * (2.0 * t - 1.0)
+                } else {
+                    29.0 + 86.0 * t * t
+                }
+                let p = vec3(a * 208.0 - 119.0, h, z)
+                if i > 0 {
+                    rod(mut b, last, p, 0.72, orange)
+                }
+                rod(mut b, p, vec3(p.x, 29.0, z), 0.19, red)
+                last = p
+            }
+        }
+    }
+}
+
+fn horizon(mut b: [f32]) {
+    sheet(mut b, vec3(0.0, -1.2, 0.0), dx(2200.0), dz(2200.0), ink(0x123456, 8.0))
+    for i in 0i32..170i32 {
+        let a = i.to_f32() * 0.12
+        let x = if i < 65 {
+            305.0 + rand(i) * 117.0
+        } else {
+            a.sin() * 430.0
+        }
+        let z = if i < 65 {
+            rand(i + 77) * 404.0 - 192.0
+        } else {
+            -300.0 - rand(i + 914) * 119.0
+        }
+        let h = 55.0 + rand(i + 113) * 114.0
+        let p = vec3(x, h * 0.5 - 6.0, z)
+        block(mut b, p, 19.0, h + 11.0, 17.0, ink(0x8c8fa2, 9.0))
+        block(mut b, p + rise(h * 0.5 + 8.0), 12.0, 6.0, 10.0, flat(0x484360))
+    }
+    let tower = vec3(285.0, 0.0, 28.0)
+    for k in 0i32..4i32 {
+        let a = k.to_f32() * PI * 0.5
+        let o = tower + north(a) * 21.0
+        quad(mut b, o + east(a) * 21.0, o - east(a) * 21.0, tower + rise(222.0), tower + rise(222.0), ink(0xf0ded1, 9.0))
+    }
+    rod(mut b, tower + rise(215.0), tower + rise(249.0), 1.1, flat(0xffebb4))
+    // Moored sloops
+    for i in 0i32..23i32 {
+        let p = vec3(rand(i + 19) * 620.0 - 310.0, -1.0, 274.0 + rand(i + 81) * 142.0)
+        let h = 6.0 + rand(i + 238) * 13.0
+        block(mut b, p, 9.5, 1.7, 3.1, flat(0xf8f0de))
+        rod(mut b, p, p + rise(h), 0.09, flat(0x332b3a))
+        quad(mut b, p + rise(2.0), p + rise(h), p + rise(2.0) + dx(5.0), p + rise(2.0), flat(0xffead6))
+    }
+    span(mut b)
+}
+
+fn palm(mut b: [f32], base: vec3, h: f32, seed: i32) {
+    let crown = base + rise(h) + dx(rand(seed) * 1.2 - 0.6)
+    let mid = (base + crown) * 0.5 + dx(0.26)
+    rod(mut b, base, mid, 0.185, flat(0x815348))
+    rod(mut b, mid, crown, 0.139, flat(0x715045))
+    for i in 0i32..19i32 {
+        let a = i.to_f32() * 2.4 + rand(seed) * 6.0
+        let out = north(a)
+        let side = east(a)
+        let v = rand(seed + i * 21)
+        let c = ink(0xffffff, 45.0)
+        let mut prev = crown
+        for j in 1i32..6i32 {
+            let t = j.to_f32() / 5.0
+            let p = crown + out * (t * (2.21 + v * 1.91)) + rise(t * (v * 5.88 + 1.23) - t * t * 4.38)
+            let w = side * 0.728 - rise(0.19)
+            let n = unit(cross(w, p - prev))
+            vertex(mut b, prev - w, n, c, 0.0, 1.2 - t)
+            vertex(mut b, prev + w, n, c, 1.0, 1.2 - t)
+            vertex(mut b, p + w, n, c, 1.0, 1.0 - t)
+            vertex(mut b, p + w, n, c, 1.0, 1.0 - t)
+            vertex(mut b, p - w, n, c, 0.0, 1.0 - t)
+            vertex(mut b, prev - w, n, c, 0.0, 1.2 - t)
+            prev = p
+        }
+    }
+}
+
+fn lamp(mut b: [f32], p: vec3, s: f32) {
+    let c = flat(0x2b2b39)
+    block(mut b, p + rise(0.56), 0.3, 1.32, 0.3, c)
+    block(mut b, p + rise(3.96), 0.145, 8.02, 0.145, c)
+    let end = p + vec3(s * 2.25, 8.6, 0.0)
+    rod(mut b, p + rise(7.92), end, 0.058, c)
+    block(mut b, end, 1.07, 0.21, 0.39, c)
+    block(mut b, end - rise(0.13), 0.98, 0.09, 0.36, ink(0xffe2a2, 7.0))
+    block(mut b, p + vec3(0.0, 5.74, -0.45), 0.06, 2.46, 0.91, flat(0xf86848))
+    sheet(mut b, p + vec3(0.49, 5.62, -0.104), dx(0.47), rise(-1.05), ink(0xffffff, 30.0))
+}

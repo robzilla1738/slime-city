@@ -1,0 +1,137 @@
+// Device independent vector + text display list. Slot zero is the write head.
+fn put(mut h: [f32], v: f32) {
+    let i = h[0].trunc_i32()
+    h[i] = v
+    h[0] += 1.0
+}
+
+fn cmd(mut h: [f32], op: f32, x: f32, y: f32, w: f32, d: f32, c: i32, a: f32, r: f32) {
+    put(mut h, op)
+    put(mut h, x)
+    put(mut h, y)
+    put(mut h, w)
+    put(mut h, d)
+    put(mut h, c.to_f32())
+    put(mut h, a)
+    put(mut h, r)
+}
+
+fn rect(mut h: [f32], x: f32, y: f32, w: f32, d: f32, c: i32, a: f32, r: f32) {
+    cmd(mut h, 1.0, x, y, w, d, c, a, r)
+}
+
+fn line(mut h: [f32], x: f32, y: f32, u: f32, v: f32, c: i32, a: f32, r: f32) {
+    cmd(mut h, 2.0, x, y, u, v, c, a, r)
+}
+
+fn circle(mut h: [f32], x: f32, y: f32, w: f32, c: i32, a: f32, r: f32) {
+    cmd(mut h, 3.0, x, y, w, 0.0, c, a, r)
+}
+
+fn tri(mut h: [f32], x: f32, y: f32, u: f32, v: f32, j: f32, k: f32, c: i32, a: f32) {
+    cmd(mut h, 7.0, x, y, u, v, c, a, 1.0)
+    put(mut h, j)
+    put(mut h, k)
+}
+
+fn restore(mut h: [f32]) {
+    cmd(mut h, 6.0, 0.0, 0.0, 0.0, 0.0, 0, 1.0, 0.0)
+}
+
+fn print_at(mut h: [f32], x: f32, y: f32, size: f32, c: i32, align: f32, font: f32, skew: f32, gap: f32, shadow: f32, s: str) {
+    cmd(mut h, 4.0, x, y, size, align, c, 1.0, skew)
+    put(mut h, font)
+    put(mut h, gap)
+    put(mut h, shadow)
+    let i = h[0].trunc_i32()
+    put(mut h, 0.0)
+    for b in s.bytes() {
+        put(mut h, b.to_u32().to_f32())
+    }
+    h[i] = h[0] - i.to_f32() - 1.0
+}
+
+fn letters(mut h: [f32], x: f32, y: f32, size: f32, c: i32, align: f32, s: str) {
+    print_at(mut h, x, y, size, c, align, 0.0, 0.0, 0.3, 4.5, s)
+}
+
+fn heavy(mut h: [f32], x: f32, y: f32, size: f32, c: i32, align: f32, s: str) {
+    print_at(mut h, x, y, size, c, align, 1.0, -0.18, 0.3, 5.0, s)
+}
+
+fn number(mut h: [f32], x: f32, y: f32, size: f32, c: i32, align: f32, font: f32, v: i32, pad: i32, prefix: str, suffix: str) {
+    print_at(mut h, x, y, size, c, align, font, -0.16 * font, 0.4, 4.5, prefix)
+    let tail = h[0].trunc_i32()
+    let at = tail - 1 - prefix.len().to_i32()
+    let mut div = 1000000
+    let mut pos = 7
+    while div >= 1 {
+        if v >= div || pad >= pos || div == 1 {
+            put(mut h, 48.0 + (v / div % 10).to_f32())
+        }
+        div = div / 10
+        pos -= 1
+    }
+    for b in suffix.bytes() {
+        put(mut h, b.to_u32().to_f32())
+    }
+    h[at] = h[0] - at.to_f32() - 1.0
+}
+
+fn store_name(i: i32) -> str {
+    match i {
+        0 => "PIER  39   DELI",
+        1 => "PACIFIC   ARMS",
+        2 => "SUNSET   AUTO",
+        _ => "JUNE'S   MART",
+    }
+}
+
+@export("prints")
+pub fn prints(mut h: [f32]) {
+    h[0] = 1.0
+    for i in 0i32..16i32 {
+        let y = i.to_f32() * 128.0
+        let bg = match i {
+            0 => 0xce3928,
+            1 => 0x12323c,
+            2 => 0x202038,
+            3 => 0xfdd558,
+            4 => 0x141321,
+            5 => 0x1a1425,
+            8 => 0x006849,
+            10 => 0xfa673a,
+            _ => 0x17202c,
+        }
+        rect(mut h, 0.0, y, 1024.0, 128.0, bg, 1.0, 0.0)
+        if i < 4 {
+            print_at(mut h, 512.0, y + 62.0, 92.0, if i == 3 {
+                0x152639
+            } else {
+                0xfff1cf
+            }, 1.0, 1.0, -0.13, 9.0, 0.0, store_name(i))
+        }
+        if i == 4 {
+            rect(mut h, 25.0, y + 5.0, 974.0, 116.0, 0xf8c45f, 1.0, 9.0)
+            rect(mut h, 35.0, y + 7.0, 954.0, 112.0, bg, 1.0, 8.0)
+            print_at(mut h, 512.0, y + 16.0, 20.0, 0xffdd7b, 1.0, 0.0, 0.0, 12.0, 0.0, "CALIFORNIA")
+            print_at(mut h, 512.0, y + 72.0, 83.0, 0xffd353, 1.0, 1.0, 0.0, 90.0, 0.0, " SLIME")
+        }
+        if i == 5 {
+            print_at(mut h, 512.0, y + 63.0, 100.0, 0xfff3dc, 1.0, 0.0, 0.0, 35.0, 0.0, " VELOCE")
+        }
+        if i == 8 {
+            print_at(mut h, 512.0, y + 63.0, 95.0, 0xfff3dc, 1.0, 0.0, 0.0, 15.0, 0.0, "BAY   ST")
+        }
+        if i == 10 {
+            for j in 0i32..4i32 {
+                print_at(mut h, 520.0, y + 21.0 + j.to_f32() * 29.0, 26.0, 0xffeead, 1.0, 1.0, 0.0, 1.0, 0.0, match j {
+                    0 => "S",
+                    1 => "F",
+                    2 => "C",
+                    _ => "A",
+                })
+            }
+        }
+    }
+}

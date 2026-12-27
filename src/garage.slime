@@ -1,0 +1,356 @@
+// Local frame follows the street incline. The body is lofted around
+// wheel wells, with a separate greenhouse, lip, diffuser and light clusters.
+@copy
+struct Basis {
+    o: vec3,
+    r: vec3,
+    u: vec3,
+    f: vec3,
+}
+
+fn basis(p: vec3, a: f32) -> Basis {
+    let slope = gradient(p.z)
+    let up = unit(vec3(0.0, 1.0, -slope))
+    let f = unit(north(a) + rise(cosine(a) * slope))
+    Basis { o: p, r: cross(up, f), u: up, f: f }
+}
+
+fn local(t: Basis, x: f32, y: f32, z: f32) -> vec3 {
+    t.o + t.r * x + t.u * y + t.f * z
+}
+
+fn part(mut b: [f32], t: Basis, x: f32, y: f32, z: f32, w: f32, h: f32, l: f32, c: vec4) {
+    solid(mut b, local(t, x, y, z), t.r * (0.5 * w), t.u * (0.5 * h), t.f * (0.5 * l), c)
+}
+
+fn shade(id: i32) -> i32 {
+    match id % 9 {
+        0 => 0xe9effb,
+        1 => 0xec9932,
+        2 => 0x3a857e,
+        3 => 0x9e1727,
+        4 => 0xfbede2,
+        5 => 0x307bba,
+        6 => 0x243140,
+        7 => 0xe85432,
+        _ => 0xe3beb4,
+    }
+}
+
+fn tire(mut b: [f32], t: Basis, s: f32, z: f32, spin: f32, near: bool) {
+    let o = local(t, s * 0.936, 0.355, z)
+    let side = t.r * s
+    let n = if near {
+        24
+    } else {
+        9
+    }
+    let rubber = flat(0x171621)
+    for i in 0i32..n {
+        let a = TAU * i.to_f32() / n.to_f32()
+        let d = a + TAU / n.to_f32()
+        let p = t.u * cosine(a) + t.f * wave(a)
+        let q = t.u * cosine(d) + t.f * wave(d)
+        let u = o + p * 0.352
+        let v = o + q * 0.352
+        quad(mut b, u + side * 0.125, v + side * 0.125, v - side * 0.185, u - side * 0.185, rubber)
+        // UV rotation follows wheel revolutions, independent of body yaw.
+        let y = o + side * 0.138
+        let rim = ink(0xffffff, 19.0)
+        stamp(mut b, y, side, rim, 232.0, 1142.0)
+        stamp(mut b, y + p * 0.355, side, rim, 232.0 + 100.0 * wave(a - spin), 1142.0 - 100.0 * cosine(a - spin))
+        stamp(mut b, y + q * 0.355, side, rim, 232.0 + 100.0 * wave(d - spin), 1142.0 - 100.0 * cosine(d - spin))
+    }
+}
+
+// The same body coordinates drive the geometry and the four projection
+// spaces. Cutting the shell at the beltline keeps the glazing continuous.
+fn shell_point(t: Basis, x: f32, y: f32, z: f32, kind: i32) -> vec3 {
+    let extra = if kind == 1 {
+        0.24
+    } else if kind == 2 {
+        0.078
+    } else {
+        0.0
+    }
+    let rear = if kind == 1 {
+        0.93
+    } else if kind == 2 {
+        0.21
+    } else {
+        0.0
+    }
+    let top = smooth(0.94, 1.328, y)
+    local(t, x, y + extra * top, z - rear * top * smooth(0.31, -0.3, z))
+}
+
+fn stamp(mut b: [f32], p: vec3, n: vec3, c: vec4, x: f32, y: f32) {
+    vertex(mut b, p, n, c, x * 0.000797448, y * 0.000797448)
+}
+
+fn fascia(mut b: [f32], t: Basis, s: f32, c: vec4, kind: i32, res: i32) {
+    let rear = s < 0.0
+    let y = if rear {
+        [0.178, 0.239, 0.405, 0.544, 0.711, 0.844, 0.925, 1.018]
+    } else {
+        [0.149, 0.207, 0.356, 0.461, 0.583, 0.713, 0.783, 0.839]
+    }
+    let z = if rear {
+        [2.174, 2.195, 2.27, 2.228, 2.218, 2.26, 2.218, 2.251]
+    } else {
+        [2.271, 2.197, 2.159, 2.23, 2.206, 2.119, 2.065, 1.947]
+    }
+    let w = if rear {
+        [0.948, 0.989, 1.038, 1.063, 1.057, 1.038, 1.011, 0.85]
+    } else {
+        [1.006, 0.984, 1.003, 1.039, 1.067, 1.055, 0.986, 0.873]
+    }
+    for j in 0i32..7i32 {
+        for i in 0i32..res {
+            for k in 0i32..6i32 {
+                let high = k == 2 || k == 3 || k == 4
+                let idx = if high {
+                    j + 1
+                } else {
+                    j
+                }
+                let a = if k == 1 || k == 2 || k == 3 {
+                    i + 1
+                } else {
+                    i
+                }
+                let u = a.to_f32() * 2.0 / res.to_f32() - 1.0
+                let curve = u * u * u * u
+                let x = u * w[idx]
+                let h = y[idx] - curve * if idx > 4 {
+                    0.036
+                } else {
+                    0.003
+                }
+                let v = s * (z[idx] - curve * if rear {
+                    0.211
+                } else {
+                    0.23
+                })
+                let n = unit(t.r * (u * u * u * 0.92) + t.f * s + t.u * if idx > 5 {
+                    0.41
+                } else if idx < 2 {
+                    -0.43
+                } else {
+                    0.0
+                })
+                let tex = if rear {
+                    410.0 - h * 302.0
+                } else {
+                    847.0 - h * 310.0
+                }
+                stamp(mut b, shell_point(t, x, h, v, kind), n, c, 627.0 + x * if rear {
+                    296.0
+                } else {
+                    -315.0
+                }, tex)
+            }
+        }
+    }
+}
+
+fn bow(t: Basis, u: f32, j: i32, kind: i32) -> vec3 {
+    let z = [-2.251, -1.927, -1.672, -0.717, -0.44, 0.095, 0.316, 1.162, 1.576, 1.947]
+    let y = [1.018, 1.009, 1.058, 1.304, 1.344, 1.339, 1.3, 0.964, 0.935, 0.839]
+    let w = [0.85, 0.968, 0.886, 0.682, 0.668, 0.667, 0.696, 0.888, 0.974, 0.873]
+    let curve = u * u * u * u
+    let cut = if j == 0 {
+        0.211
+    } else if j == 9 {
+        -0.23
+    } else if j < 5 {
+        0.056
+    } else {
+        -0.084
+    }
+    let camber = if j == 0 || j == 9 {
+        curve * 0.036
+    } else {
+        u * u * 0.038 + curve * 0.029
+    }
+    shell_point(t, u * w[j], y[j] - camber, z[j] + curve * cut, kind)
+}
+
+fn deck(mut b: [f32], t: Basis, c: vec4, kind: i32, res: i32) {
+    let w = [253.0, 231.0, 186.0, 148.0, 145.0, 145.0, 159.0, 241.0, 257.0, 279.0]
+    let y = [102.0, 99.0, 91.0, 23.0, 13.0, 427.0, 441.0, 539.0, 576.0, 609.0]
+    for j in 0i32..9i32 {
+        for i in 0i32..res {
+            for k in 0i32..6i32 {
+                let idx = if k == 2 || k == 3 || k == 4 {
+                    j + 1
+                } else {
+                    j
+                }
+                let a = if k == 1 || k == 2 || k == 3 {
+                    i + 1
+                } else {
+                    i
+                }
+                let u = a.to_f32() * 2.0 / res.to_f32() - 1.0
+                let p = bow(t, u, idx, kind)
+                let n = unit(t.u + t.r * (u * u * u * 0.53) + t.f * if j == 2 {
+                    -0.29
+                } else if j == 6 {
+                    0.43
+                } else if j >= 7 {
+                    0.16
+                } else {
+                    0.0
+                })
+                let pixel = if j == 4 {
+                    15.0 + u * u * 2.0
+                } else {
+                    y[idx]
+                }
+                stamp(mut b, p, n, c, 627.0 + u * w[idx], pixel)
+            }
+        }
+    }
+}
+
+fn arch(z: f32) -> f32 {
+    let d = min(abs(z + 1.463), abs(z - 1.411))
+    if d > 0.422 {
+        return 0.159
+    }
+    0.366 + max(0.0, 0.18 - d * d).sqrt()
+}
+
+fn fender(t: Basis, s: f32, z: f32, l: f32, kind: i32) -> vec3 {
+    let flare = 1.0 - smooth(0.0, 0.74, abs(abs(z) - 1.43))
+    let x = 0.97 + 0.099 * flare + 0.059 * wave(l * PI) - 0.095 * smooth(1.85, 2.133, abs(z))
+    let roof = 0.945 + 0.043 * flare - 0.233 * smooth(1.39, 2.138, z)
+    let y = arch(z) + (roof - arch(z)) * l
+    shell_point(t, s * x, y, z, kind)
+}
+
+fn profile(mut b: [f32], t: Basis, p: vec3, n: vec3, c: vec4) {
+    let local_p = p - t.o
+    let u = 627.0 + local_p.dot(t.f) * 267.0
+    let v = 1248.0 - local_p.dot(t.u) * 274.0
+    stamp(mut b, p, n, c, clamp(u, 32.0, 1220.0), max(886.0, v))
+}
+
+fn flanks(mut b: [f32], t: Basis, s: f32, c: vec4, kind: i32, res: i32) {
+    let x = t.r * s
+    let z = [-2.04, -1.87, -1.62, -0.661, -0.38, 0.011, 0.232, 1.078, 1.492, 1.717]
+    for i in 0i32..res {
+        let a = i.to_f32() * 4.05 / res.to_f32() - 2.04
+        let d = (i + 1).to_f32() * 4.05 / res.to_f32() - 2.04
+        for j in 0i32..3i32 {
+            for k in 0i32..6i32 {
+                let high = k == 2 || k == 3 || k == 4
+                let l = if high {
+                    j + 1
+                } else {
+                    j
+                }
+                let u = if k == 1 || k == 2 || k == 3 {
+                    d
+                } else {
+                    a
+                }
+                let p = fender(t, s, u, l.to_f32() / 3.0, kind)
+                let n = unit(x + t.u * ((l.to_f32() - 1.3) * 0.24))
+                profile(mut b, t, p, n, c)
+            }
+        }
+    }
+    for j in 0i32..9i32 {
+        for k in 0i32..6i32 {
+            let high = k == 2 || k == 3 || k == 4
+            let idx = if k == 1 || k == 2 || k == 3 {
+                j + 1
+            } else {
+                j
+            }
+            let p = if high {
+                bow(t, s, idx, kind)
+            } else {
+                fender(t, s, z[idx], 1.0, kind)
+            }
+            profile(mut b, t, p, unit(x + t.u * if high {
+                0.64
+            } else {
+                0.37
+            }), c)
+        }
+    }
+    // Curved quarter panels between the valances and doors.
+    for j in 0i32..2i32 {
+        let v = if j == 0 {
+            -2.04
+        } else {
+            2.01
+        }
+        let a = if j == 0 {
+            -2.012
+        } else {
+            1.717
+        }
+        for k in 0i32..6i32 {
+            let high = k == 2 || k == 3 || k == 4
+            let end = k == 1 || k == 2 || k == 3
+            let p = if end {
+                fender(t, s, v, if high {
+                    1.0
+                } else {
+                    0.0
+                }, kind)
+            } else if high {
+                bow(t, s, j * 9, kind)
+            } else {
+                local(t, s * 0.94, 0.166, a)
+            }
+            profile(mut b, t, p, x, c)
+        }
+    }
+}
+
+fn auto(mut b: [f32], p: vec3, a: f32, id: i32, paint: i32, brake: bool, spin: f32, near: bool) {
+    let t = basis(p, a)
+    let kind = id % 3
+    let base = rgb(paint)
+    let tint = if paint == shade(0) {
+        vec3(1.0, 1.0, 1.0)
+    } else {
+        base * 1.54 + vec3(0.16, 0.16, 0.18)
+    }
+    let c = vec4(tint, 16.0)
+    let count = if near {
+        24
+    } else {
+        8
+    }
+    fascia(mut b, t, -1.0, c, kind, count)
+    fascia(mut b, t, 1.0, c, kind, count)
+    deck(mut b, t, c, kind, count)
+    part(mut b, t, 0.0, 0.528, 0.0, 1.835, 0.662, 3.98, flat(0x19191c))
+    for j in 0i32..2i32 {
+        let s = j.to_f32() * 2.0 - 1.0
+        flanks(mut b, t, s, c, kind, if near {
+            48
+        } else {
+            18
+        })
+        tire(mut b, t, s, -1.463, spin, near)
+        tire(mut b, t, s, 1.411, spin, near)
+        let side = t.r * s
+        let o = local(t, s * 1.067, 1.018, 0.68)
+        rod(mut b, o - side * 0.245 - t.u * 0.084, o, 0.031, flat(0x14191e))
+        if near {
+            oval(mut b, o, vec3(0.144, 0.061, 0.105), 12, 6, ink(paint, 4.0))
+            sheet(mut b, o - t.f * 0.073, t.r * 0.096, t.u * 0.039, ink(0x161c24, 5.0))
+        }
+        if brake {
+            let center = local(t, s * 0.531, 0.855, -2.27)
+            sheet(mut b, center, t.r * 0.184, t.u * 0.008, ink(0xff2e1e, 7.0))
+        }
+    }
+}

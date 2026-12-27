@@ -1,0 +1,69 @@
+@!trusted
+// Offline packer. Only C stdio and Slime's borrowed-slice address intrinsic
+// cross the native boundary. Pass a trusted template on stdin from the repo root.
+extern "c" fn slime_slice_address(data: [u8]) -> usize
+extern "c" fn fopen(path: usize, mode: usize) -> usize
+extern "c" fn fclose(file: usize) -> i32
+extern "c" fn ferror(file: usize) -> i32
+extern "c" fn fgetc(file: usize) -> i32
+extern "c" fn getchar() -> i32
+extern "c" fn putchar(c: i32) -> i32
+
+fn emit(c: i32) {
+    let result = putchar(c)
+    assert result >= 0
+}
+fn digit(i: i32) {
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    emit(alphabet.as_bytes()[i & 63].to_i32())
+}
+fn embed(path: [u8], plain: bool) {
+    let mode = [114u8, 98u8, 0u8]
+    let file = fopen(slime_slice_address(path), slime_slice_address(mode))
+    assert file != 0usize
+    let mut a = fgetc(file)
+    while a >= 0 {
+        if plain {
+            emit(a)
+        } else {
+            let b = fgetc(file)
+            let c = fgetc(file)
+            digit(a >> 2)
+            digit((a << 4) | (max(b, 0) >> 4))
+            if b < 0 { emit(61) } else { digit((b << 2) | (max(c, 0) >> 6)) }
+            if c < 0 { emit(61) } else { digit(c) }
+        }
+        a = fgetc(file)
+    }
+    assert ferror(file) == 0
+    assert fclose(file) == 0
+}
+fn main(argc: i32, argv: usize) -> i32 {
+    let mut c = getchar()
+    while c >= 0 {
+        if c == 64 {
+            c = getchar()
+            if c != 64 {
+                emit(64)
+                continue
+            }
+            let mut path = [0u8; 256]
+            let mut n = 0usize
+            c = getchar()
+            while c != 64 {
+                assert n < 255usize && c > 0
+                path[n] = c.to_u8()
+                n += 1usize
+                c = getchar()
+            }
+            assert getchar() == 64 && n > 4usize
+            // Shader and license suffixes end in t or g.
+            let suffix = path[n - 1usize]
+            embed(path, suffix == 116u8 || (suffix == 103u8 && path[n - 2usize] == 97u8))
+        } else {
+            emit(c)
+        }
+        c = getchar()
+    }
+    0
+}

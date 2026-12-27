@@ -1,0 +1,143 @@
+// Triangle stream. All distances in metres, clockwise yaw from +Z.
+const PI: f32 = 3.14159265
+
+const TAU: f32 = 6.2831853
+
+fn north(a: f32) -> vec3 {
+    vec3(wave(a), 0.0, cosine(a))
+}
+
+fn east(a: f32) -> vec3 {
+    vec3(cosine(a), 0.0, -wave(a))
+}
+
+fn rise(h: f32) -> vec3 {
+    vec3(0.0, h, 0.0)
+}
+
+fn dx(x: f32) -> vec3 {
+    vec3(x, 0.0, 0.0)
+}
+
+fn dz(z: f32) -> vec3 {
+    vec3(0.0, 0.0, z)
+}
+
+fn unit(v: vec3) -> vec3 {
+    v * (1.0 / max(v.dot(v), 0.000000001).sqrt())
+}
+
+fn rand(i: i32) -> f32 {
+    let h = (i ^ 17483).wrapping_mul(1597334677)
+    let a = (h ^ h >> 11).wrapping_mul(1274126177)
+    ((a ^ a >> 13) & 65535).to_f32() / 65536.0
+}
+
+fn rgb(c: i32) -> vec3 {
+    vec3((c >> 16).to_f32(), (c >> 8 & 255).to_f32(), (c & 255).to_f32()) * (1.0 / 255.0)
+}
+
+fn ink(c: i32, m: f32) -> vec4 {
+    vec4(rgb(c), m)
+}
+
+fn flat(c: i32) -> vec4 {
+    ink(c, 0.0)
+}
+
+fn vertex(mut b: [f32], v: vec3, n: vec3, c: vec4, u: f32, t: f32) {
+    let k = b[0].trunc_i32()
+    b[k] = v.x
+    b[k + 1] = v.y
+    b[k + 2] = v.z
+    b[k + 3] = n.x
+    b[k + 4] = n.y
+    b[k + 5] = n.z
+    b[k + 6] = c.x
+    b[k + 7] = c.y
+    b[k + 8] = c.z
+    b[k + 9] = c.w
+    b[k + 10] = u
+    b[k + 11] = t
+    b[0] += 12.0
+}
+
+fn panel(mut b: [f32], a: vec3, d: vec3, f: vec3, h: vec3, n: vec3, c: vec4) {
+    vertex(mut b, a, n, c, 0.0, 0.0)
+    vertex(mut b, d, n, c, 1.0, 0.0)
+    vertex(mut b, f, n, c, 1.0, 1.0)
+    vertex(mut b, f, n, c, 1.0, 1.0)
+    vertex(mut b, h, n, c, 0.0, 1.0)
+    vertex(mut b, a, n, c, 0.0, 0.0)
+}
+
+fn quad(mut b: [f32], a: vec3, d: vec3, f: vec3, h: vec3, c: vec4) {
+    panel(mut b, a, d, f, h, unit(cross(d - a, h - a)), c)
+}
+
+fn sheet(mut b: [f32], o: vec3, x: vec3, y: vec3, c: vec4) {
+    quad(mut b, o - x - y, o + x - y, o + x + y, o - x + y, c)
+}
+
+fn solid(mut b: [f32], o: vec3, x: vec3, y: vec3, z: vec3, c: vec4) {
+    sheet(mut b, o + z, x, y, c)
+    sheet(mut b, o - z, x, y, c)
+    sheet(mut b, o + x, z, y, c)
+    sheet(mut b, o - x, z, y, c)
+    sheet(mut b, o + y, x, z, c)
+    sheet(mut b, o - y, x, z, c)
+}
+
+fn block(mut b: [f32], o: vec3, w: f32, h: f32, d: f32, c: vec4) {
+    solid(mut b, o, dx(w * 0.5), rise(h * 0.5), dz(d * 0.5), c)
+}
+
+fn rod(mut b: [f32], a: vec3, d: vec3, r: f32, c: vec4) {
+    let dir = unit(d - a)
+    let x = unit(cross(dir, if abs(dir.y) > 0.96 {
+        dx(1.0)
+    } else {
+        rise(1.0)
+    })) * r
+    let z = cross(x, dir)
+    let p = (a + d) * 0.5
+    let y = (d - a) * 0.5
+    sheet(mut b, p + x, z, y, c)
+    sheet(mut b, p - x, z, y, c)
+    sheet(mut b, p + z, x, y, c)
+    sheet(mut b, p - z, x, y, c)
+}
+
+fn arcpoint(o: vec3, r: vec3, a: f32, t: f32) -> vec3 {
+    o + vec3(wave(a) * cosine(t), wave(t), cosine(a) * cosine(t)) * r
+}
+
+fn oval(mut b: [f32], o: vec3, r: vec3, m: i32, n: i32, c: vec4) {
+    for i in 0..m {
+        let a = TAU * i.to_f32() / m.to_f32()
+        let v = a + TAU / m.to_f32()
+        for j in 0..n {
+            let t = PI * (j.to_f32() / n.to_f32() - 0.5)
+            let l = t + PI / n.to_f32()
+            let p = arcpoint(o, r, a, t)
+            let u = arcpoint(o, r, v, t)
+            let s = arcpoint(o, r, v, l)
+            let q = arcpoint(o, r, a, l)
+            panel(mut b, p, u, s, q, unit((p + u + s + q) * 0.25 - o), c)
+        }
+    }
+}
+
+// Local visual/audio oscillator. Fold to a quadrant before evaluating the
+// odd polynomial. Avoids requesting correctly rounded transcendentals for
+// every ring vertex and PCM sample.
+fn wave(x: f32) -> f32 {
+    let a = x - TAU * (x / TAU + 0.5).floor()
+    let y = clamp(a, -1.57079633, 1.57079633) * 2.0 - a
+    let y2 = y * y
+    y * (1.0 + y2 * (-0.166666667 + y2 * (0.008333333 + y2 * (-0.000198413 + y2 * (0.000002756 - 0.000000025 * y2)))))
+}
+
+fn cosine(x: f32) -> f32 {
+    wave(x + 1.57079633)
+}

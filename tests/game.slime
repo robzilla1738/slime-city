@@ -1,0 +1,157 @@
+// Simulate a new WebAssembly session and exercise the same update functions as the game.
+fn fresh() -> Game {
+    let origin = rise(0.0)
+    let mut g = Game { p: origin, yaw: 0.0, time: 0.0, cars: [car_at(0.0, 0.0, 0.0, 0.0, 0); 30],
+        people: [Walker { p: origin, yaw: 0.0, pace: 0.0, hp: 0.0, down: 0.0 }; 48], car: 0,
+        follow: 0.0, steer: 0.0, slip: 0.0, speed: 0.0, boost: 0.0, brake: false, cam: 0, orbit: 0.0, tilt: 0.0,
+        inside: 0, outside: origin, vehicle: 0, stride: 0.0, bob: 0.0, hp: 0.0, vest: 0.0, money: 0, heat: 0.0, harm: 0.0, busted: 0.0,
+        weapon: 0, owned: 0, rounds: [0; 3], reserve: [0; 3], reload: 0.0, fire: 0.0, hit: 0.0, beam: origin, shake: 0.0, flash: 0.0,
+        job: 0, clock: 0.0, runs: 0, loot: 0.0, note: 0, linger: 0.0, map: false, pause: false, touch: false, mute: false, photo: false,
+        motor: 0.0, sound_t: 0.0, noise: 0, bang: 0.0, thud: 0.0, ding: 0.0 }
+    start(mut g)
+    g
+}
+
+fn press(mut g: Game, key: i32, count: i32) {
+    let mut k = [0.0; 544]
+    k[key] = 1.0
+    k[key + 256] = 1.0
+    for i in 0i32..count {
+        update(mut g, k, 0.1)
+        k[key + 256] = 0.0
+    }
+}
+
+test "all landings are flat and the waterfront is at sea level" {
+    assert grade(180.0) == 0.0
+    assert grade(-5.0) == grade(5.0)
+    assert grade(30.0) > grade(44.0)
+    assert !free(30.0, 30.0, 0.4)
+    assert free(1.2, 30.0, 1.5)
+    assert !free(-255.0, 0.0, 0.2)
+}
+
+test "traffic clears the starting hill and a player can collect the package" {
+    let mut g = fresh()
+    press(mut g, 87, 63)
+    press(mut g, 83, 14)
+    press(mut g, 32, 12)
+    assert abs(g.p.z - 87.5) < 0.7 && abs(g.speed) < 0.1
+    press(mut g, 70, 1)
+    assert g.car == -1
+    press(mut g, 87, 6)
+    press(mut g, 68, 18)
+    press(mut g, 69, 1)
+    assert g.inside == 0
+    press(mut g, 87, 9)
+    assert counter(g)
+    press(mut g, 69, 1)
+    assert g.job == 1 && g.clock > 100.0 && g.inside == -1
+}
+
+test "fire, heat, reload and switching cars" {
+    let mut g = fresh()
+    press(mut g, 70, 1)
+    press(mut g, 32, 1)
+    assert g.rounds[0] == 11 && g.heat > 0.0
+    press(mut g, 82, 12)
+    assert g.rounds[0] == 12 && g.reserve[0] == 47
+    press(mut g, 70, 1)
+    assert g.car == 0
+    enter_ride(mut g)
+    g.p = g.cars[15].p + dx(1.6)
+    enter_ride(mut g)
+    assert g.car == 15
+}
+
+test "shop inventory, heist cooldown and funds" {
+    let mut g = fresh()
+    g.car = -1
+    g.inside = 1
+    g.p = vec3(0.0, 0.0, 2.0)
+    press(mut g, 69, 1)
+    assert g.owned == 2 && g.money == 850
+    press(mut g, 69, 1)
+    assert g.owned == 3 && g.money == 200
+    press(mut g, 71, 1)
+    assert g.heat > 30.0 && g.money == 660 && g.inside < 0
+    g.inside = 1
+    g.p = vec3(0.0, 0.0, 2.0)
+    press(mut g, 71, 1)
+    assert g.money == 660
+}
+
+test "delivery, gates, payout, timeout" {
+    let mut g = fresh()
+    g.job = 1
+    g.inside = 3
+    g.clock = 18.0
+    transact(mut g)
+    assert g.job == 2 && g.money == 2100
+    for j in 2i32..8i32 {
+        g.p = waypoint(j)
+        jobs(mut g, 0.1)
+    }
+    assert g.runs == 1 && g.job == 0 && g.money == 3500
+    g.job = 1
+    g.clock = 0.2
+    jobs(mut g, 0.3)
+    assert g.job == 0 && g.money == 3500
+}
+
+test "pause freezes the clock and oscillator is bounded" {
+    let mut g = fresh()
+    press(mut g, 80, 2)
+    assert g.time == 0.0
+    press(mut g, 80, 2)
+    assert g.time > 0.0
+    assert abs(wave(PI * 0.5) - 1.0) < 0.00001
+    assert abs(wave(PI)) < 0.00001
+}
+
+test "touch releases the accelerator and map freezes a moving car" {
+    let mut g = fresh()
+    let mut keys = [0.0; 544]
+    keys[517] = 1.0
+    keys[520] = 1.0
+    keys[521] = 1220.0
+    keys[522] = 648.0
+    touch_input(mut g, mut keys, 1280.0, 720.0, 1.0)
+    assert keys[87] == 1.0
+    update(mut g, keys, 0.1)
+    assert g.speed > 0.0
+    keys[520] = 0.0
+    touch_input(mut g, mut keys, 1280.0, 720.0, 1.0)
+    assert keys[87] == 0.0
+    let z = g.p.z
+    press(mut g, 77, 2)
+    assert g.map && g.p.z == z
+}
+
+test "boost and collision with a curbside post" {
+    let mut g = fresh()
+    let mut k = [0.0; 544]
+    k[87] = 1.0
+    k[16] = 1.0
+    update(mut g, k, 0.1)
+    assert g.boost < 1.0
+    assert !free(8.0, 11.5, 0.35)
+    assert free(2.6, 11.5, 1.66)
+}
+
+test "sound stays bounded and mute produces silence" {
+    let mut g = fresh()
+    let mut pcm = [0.0; 128]
+    g.speed = 39.0
+    g.bang = 0.34
+    sound(mut g, mut pcm, 44100.0)
+    let mut energy = 0.0
+    for i in 0i32..128i32 {
+        assert abs(pcm[i]) < 1.0
+        energy += abs(pcm[i])
+    }
+    assert energy > 0.1
+    g.mute = true
+    sound(mut g, mut pcm, 44100.0)
+    assert pcm[0] == 0.0 && pcm[127] == 0.0
+}

@@ -1,0 +1,519 @@
+// Car, courier and patrol simulation. Deterministic at fixed input and step.
+@copy
+struct Ride {
+    p: vec3,
+    yaw: f32,
+    speed: f32,
+    roll: f32,
+    auto_drive: bool,
+    paint: i32,
+    model: i32,
+    stop: f32,
+    hull: f32,
+}
+
+@copy
+struct Walker {
+    p: vec3,
+    yaw: f32,
+    pace: f32,
+    hp: f32,
+    down: f32,
+}
+
+struct Game {
+    p: vec3,
+    yaw: f32,
+    time: f32,
+    cars: [Ride; 30],
+    people: [Walker; 48],
+    car: i32,
+    follow: f32,
+    steer: f32,
+    slip: f32,
+    speed: f32,
+    boost: f32,
+    brake: bool,
+    cam: i32,
+    orbit: f32,
+    tilt: f32,
+    inside: i32,
+    outside: vec3,
+    vehicle: i32,
+    stride: f32,
+    bob: f32,
+    hp: f32,
+    vest: f32,
+    money: i32,
+    heat: f32,
+    harm: f32,
+    busted: f32,
+    weapon: i32,
+    owned: i32,
+    rounds: [i32; 3],
+    reserve: [i32; 3],
+    reload: f32,
+    fire: f32,
+    hit: f32,
+    beam: vec3,
+    shake: f32,
+    flash: f32,
+    job: i32,
+    clock: f32,
+    runs: i32,
+    loot: f32,
+    note: i32,
+    linger: f32,
+    map: bool,
+    pause: bool,
+    touch: bool,
+    mute: bool,
+    photo: bool,
+    motor: f32,
+    sound_t: f32,
+    noise: i32,
+    bang: f32,
+    thud: f32,
+    ding: f32,
+}
+
+fn car_at(x: f32, z: f32, yaw: f32, speed: f32, id: i32) -> Ride {
+    Ride { p: street(x, z), yaw: yaw, speed: speed, roll: 0.0, auto_drive: speed > 0.0, paint: shade(id), model: id, stop: 0.0, hull: 100.0 }
+}
+
+fn spawn(mut g: Game) {
+    g.car = 0
+    g.vehicle = 0
+    g.cars[0] = car_at(2.48, -99.0, 0.0, 0.0, 0)
+    g.p = g.cars[0].p
+    g.inside = -1
+    g.yaw = 0.0
+    g.follow = 0.0
+    g.speed = 0.0
+    g.hp = 100.0
+    g.boost = 1.0
+    g.heat = 0.0
+    g.harm = 0.0
+    g.cam = 0
+    g.tilt = 0.0
+    g.orbit = 0.0
+    g.reload = 0.0
+    g.rounds[0] = 12
+    g.reserve[0] = 48
+    g.weapon = 0
+    g.slip = 0.0
+    g.steer = 0.0
+    g.busted = 0.0
+}
+
+@export("start")
+pub fn start(mut g: Game) {
+    spawn(mut g)
+    g.time = 0.0
+    g.money = 1250
+    g.vest = 50.0
+    g.owned = 1
+    g.noise = 11831
+    for i in 1i32..15i32 {
+        let j = i - 1
+        let speed = 6.0 + rand(i + 54) * 5.0
+        if i < 9 {
+            let x = match i {
+                1 => 0.0,
+                2 => 0.0,
+                3 => -60.0,
+                4 => 60.0,
+                5 => 120.0,
+                6 => -120.0,
+                7 => 180.0,
+                _ => -180.0,
+            }
+            let s = if i % 2 == 1 {
+                -1.0
+            } else {
+                1.0
+            }
+            let z = if i == 1 {
+                -25.0
+            } else {
+                rand(j + 43) * 300.0 - 150.0
+            }
+            g.cars[i] = car_at(x + 2.62 * s, z, if s < 0.0 {
+                PI
+            } else {
+                0.0
+            }, speed, i + 1)
+        } else {
+            let s = if i % 2 == 1 {
+                -1.0
+            } else {
+                1.0
+            }
+            g.cars[i] = car_at(if i == 9 {
+                12.0
+            } else {
+                rand(i) * 432.0 - 216.0
+            }, (i - 10).to_f32() * 60.0 - 2.62 * s, PI * 0.5 * s, speed, i + 1)
+        }
+    }
+    for i in 15i32..27i32 {
+        let j = i - 15
+        let x = match j {
+            0 => -5.79,
+            1 => 5.79,
+            2 => -5.79,
+            3 => 5.79,
+            4 => -54.21,
+            5 => 125.79,
+            6 => -174.21,
+            _ => (j - 10).to_f32() * 60.0 + 5.79,
+        }
+        let z = match j {
+            0 => -84.0,
+            1 => -45.0,
+            2 => -33.0,
+            3 => 105.0,
+            4 => -19.0,
+            5 => 23.0,
+            6 => -98.0,
+            _ => -148.0 + rand(i + 62) * 296.0,
+        }
+        g.cars[i] = car_at(x, z, if lane(x) < 0.0 {
+            PI
+        } else {
+            0.0
+        }, 0.0, i + 1)
+    }
+    for i in 27i32..30i32 {
+        g.cars[i] = car_at(0.0, 500.0, 0.0, 0.0, 2)
+    }
+    for i in 0i32..48i32 {
+        let x = if i < 14 {
+            0.0
+        } else {
+            (i % 7 - 3).to_f32() * 60.0
+        }
+        let s = if i % 2 == 0 {
+            1.0
+        } else {
+            -1.0
+        }
+        let z = if i == 0 {
+            -84.0
+        } else if i == 1 {
+            -78.0
+        } else {
+            rand(i + 310) * 360.0 - 180.0
+        }
+        g.people[i] = Walker { p: street(x + s * (8.7 + rand(i) * 0.8), z), yaw: if i % 3 == 0 {
+            PI
+        } else {
+            0.0
+        }, pace: 0.97 + rand(i + 11) * 0.61, hp: 100.0, down: 0.0 }
+    }
+}
+
+fn angle(v: f32) -> f32 {
+    v - TAU * (v / TAU + 0.5).floor()
+}
+
+fn decay(v: f32, dt: f32) -> f32 {
+    max(v - dt, 0.0)
+}
+
+fn distance(a: vec3, b: vec3) -> f32 {
+    (a - b).len()
+}
+
+fn held(k: [f32], code: i32) -> bool {
+    k[code] > 0.0
+}
+
+fn tap(k: [f32], code: i32) -> bool {
+    k[code + 256] > 0.0
+}
+
+fn notice(mut g: Game, id: i32) {
+    g.note = id
+    g.linger = 2.5
+}
+
+fn reward(mut g: Game, id: i32, cash: i32) {
+    g.money += cash
+    g.ding = 0.43
+    notice(mut g, id)
+}
+
+fn injure(mut g: Game, n: f32) {
+    let armour = min(g.vest, n * 0.75)
+    g.vest -= armour
+    g.hp = max(0.0, g.hp - n + armour)
+    g.harm = 0.52
+    g.shake = max(g.shake, 0.11)
+}
+
+fn free(x: f32, z: f32, r: f32) -> bool {
+    if abs(x) > 247.0 - r || z < -187.0 + r || z > 195.0 - r {
+        return false
+    }
+    let eastward = abs(lane(x))
+    let northward = abs(lane(z))
+    if eastward > 10.7 - r && northward > 10.7 - r { return false }
+    // Lamps, palms and utility posts on the outer edge of each sidewalk.
+    if r > 0.0 && abs(x) < 239.0 && abs(z) < 180.0 {
+        let u = abs(eastward - 8.0)
+        let v = lane(z)
+        let common = min(abs(v - 11.5), abs(v + 22.0))
+        let inset = min(abs(v - 18.5), abs(v + 10.5))
+        let offset = if abs(x) < 90.0 { min(common, inset) } else { common }
+        if u * u + offset * offset < (r + 0.12) * (r + 0.12) { return false }
+    }
+    true
+}
+
+fn move_out(p: vec3, v: vec3, r: f32) -> vec3 {
+    let x = if free(p.x + v.x, p.z, r) {
+        p.x + v.x
+    } else {
+        p.x
+    }
+    let z = if free(x, p.z + v.z, r) {
+        p.z + v.z
+    } else {
+        p.z
+    }
+    street(x, z)
+}
+
+fn stars(heat: f32) -> i32 {
+    min(5, (heat / 8.0).ceil().trunc_i32())
+}
+
+fn nearest(g: Game) -> i32 {
+    let mut best = 3.4
+    let mut id = -1
+    for i in 0i32..27i32 {
+        let d = distance(g.cars[i].p, g.p)
+        if d < best && abs(g.cars[i].speed) < 2.5 {
+            id = i
+            best = d
+        }
+    }
+    id
+}
+
+fn doorway(p: vec3) -> i32 {
+    for i in 0i32..4i32 {
+        if abs(p.x - shop_x(i)) < 4.2 && abs(p.z - shop_z(i)) < 3.1 {
+            return i
+        }
+    }
+    -1
+}
+
+fn enter_ride(mut g: Game) {
+    if g.car >= 0 {
+        if abs(g.speed) > 4.5 {
+            notice(mut g, 1)
+            return
+        }
+        let side = east(g.yaw) * 2.0
+        let pos = g.p - side
+        let dest = if free(pos.x, pos.z, 0.32) {
+            pos
+        } else {
+            g.p + side
+        }
+        g.p = street(dest.x, dest.z)
+        g.cars[g.car].speed = 0.0
+        g.vehicle = g.car
+        g.car = -1
+        g.speed = 0.0
+        g.cam = 0
+        g.steer = 0.0
+        g.slip = 0.0
+        g.yaw = g.follow
+    } else {
+        let i = nearest(g)
+        if i < 0 {
+            notice(mut g, 2)
+            return
+        }
+        let c = g.cars[i]
+        g.car = i
+        g.vehicle = i
+        g.yaw = c.yaw
+        g.follow = c.yaw
+        g.p = c.p
+        g.speed = 0.0
+        g.cars[i].auto_drive = false
+        g.reload = 0.0
+    }
+    g.thud = 0.11
+    g.orbit = 0.0
+    g.tilt = 0.0
+}
+
+fn drive(mut g: Game, k: [f32], step: f32) {
+    let gas = max(k[87], k[38])
+    let reverse = max(k[83], k[40])
+    let steer = max(k[68], k[39]) - max(k[65], k[37])
+    let drift = held(k, 32)
+    let fast = held(k, 16) && gas > 0.0 && g.boost > 0.03
+    let kind = g.cars[g.car].model % 3
+    let limit = if kind == 0 {
+        37.0
+    } else if kind == 1 {
+        28.0
+    } else {
+        33.0
+    }
+    let power = if kind == 0 {
+        12.6
+    } else if kind == 1 {
+        9.4
+    } else {
+        11.5
+    }
+    let mut v = g.speed
+    g.brake = drift || reverse > 0.0 || abs(v) < 0.2
+    let drag = if drift {
+        10.5
+    } else {
+        1.15
+    }
+    let braking = if v > 0.1 {
+        25.0
+    } else {
+        8.0
+    }
+    let thrust = if v < -0.1 {
+        23.0
+    } else {
+        power
+    }
+    v += (gas * thrust - reverse * braking + if fast {
+        19.0
+    } else {
+        0.0
+    }) * step
+    if fast {
+        g.boost = decay(g.boost, step * 0.29)
+    } else if !held(k, 16) {
+        g.boost = min(1.0, g.boost + step * 0.14)
+    }
+    let terminal = if fast {
+        52.0
+    } else {
+        limit
+    }
+    let friction = step * (drag + 0.006 * v * v + max(0.0, abs(v) - terminal) * 4.0)
+    v = if v > 0.0 {
+        max(v - friction, 0.0)
+    } else {
+        max(-12.0, min(v + friction, 0.0))
+    }
+    let input = if drift {
+        2.78
+    } else {
+        2.15 - 0.024 * abs(v)
+    }
+    g.steer += (steer - g.steer) * min(1.0, step * 8.7)
+    let turn = input * g.steer * clamp(v * 0.161, -1.0, 1.0)
+    g.yaw = angle(g.yaw + turn * step)
+    g.slip += (turn * 0.94 - g.slip * if drift {
+        2.7
+    } else {
+        10.0
+    }) * step
+    let delta = north(g.yaw - g.slip) * (v * step)
+    let mut q = move_out(g.p, delta, 1.66)
+    let mut impact = abs(q.x - g.p.x - delta.x) + abs(q.z - g.p.z - delta.z) > 0.001
+    for i in 0i32..27i32 {
+        if i != g.car && distance(q, g.cars[i].p) < 4.5 {
+            let rel = q - g.cars[i].p
+            if abs(rel.dot(east(g.cars[i].yaw))) < 2.02 && abs(rel.dot(north(g.cars[i].yaw))) < 4.19 && rel.dot(delta) < 0.0 {
+                q = g.p
+                impact = true
+                if abs(v) > 4.0 {
+                    g.cars[i].stop = 0.26
+                }
+            }
+        }
+    }
+    if impact {
+        if abs(v) > 4.0 {
+            g.thud = 0.4
+            g.shake = 0.27
+            injure(mut g, abs(v) * 0.48)
+        }
+        v *= -0.22
+    }
+    g.p = q
+    g.speed = v
+    g.cars[g.car].p = q
+    g.cars[g.car].yaw = g.yaw
+    g.cars[g.car].speed = v
+    g.cars[g.car].roll += step * v * 2.8
+    g.follow = angle(g.follow + angle(g.yaw - g.follow) * min(1.0, step * 6.21))
+}
+
+fn traffic(mut g: Game, dt: f32) {
+    for i in 1i32..15i32 {
+        let mut c = g.cars[i]
+        if i != g.car && c.auto_drive {
+            c.stop = decay(c.stop, dt)
+            let forward = north(c.yaw)
+            let ahead = forward.dot(g.p - c.p)
+            if ahead > 3.9 && ahead < 6.5 && abs((g.p - c.p).dot(east(c.yaw))) < 1.85 {
+                c.stop = 0.33
+            }
+            let speed = if c.stop > 0.0 {
+                0.0
+            } else {
+                6.0 + rand(i + 54) * 5.0
+            }
+            c.speed += (speed - c.speed) * min(dt * 7.0, 1.0)
+            let q = c.p + forward * (dt * c.speed)
+            let mut x = q.x
+            let mut z = q.z
+            if abs(z) > 184.0 {
+                z = -z * 0.998
+            }
+            if abs(x) > 244.0 {
+                x = -x * 0.998
+            }
+            c.p = street(x, z)
+            c.roll += dt * c.speed * 2.8
+            g.cars[i] = c
+        }
+    }
+    for i in 0i32..48i32 {
+        let mut a = g.people[i]
+        if a.down > 0.0 {
+            a.down = decay(a.down, dt)
+            if a.down <= 0.0 {
+                a.hp = 100.0
+            }
+        } else {
+            let panic = g.heat > 0.0 && distance(g.p, a.p) < 40.0
+            let z = a.p.z + a.yaw.cos() * dt * a.pace * if panic {
+                3.7
+            } else {
+                1.0
+            }
+            if abs(z) > 179.0 {
+                a.yaw = PI - a.yaw
+            } else {
+                a.p = street(a.p.x, z)
+            }
+            if g.car >= 0 && abs(g.speed) > 6.0 && distance(a.p, g.p) < 1.56 {
+                a.down = 24.0
+                g.heat = min(40.0, g.heat + 14.0)
+                g.thud = 0.22
+                g.speed *= 0.82
+            }
+        }
+        g.people[i] = a
+    }
+}

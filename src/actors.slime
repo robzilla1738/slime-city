@@ -1,0 +1,221 @@
+// Skin the limbs in their joint frames. The two half shells use independent
+// projections so the jacket, boots and face have distinct fronts and backs.
+fn tailor(mut b: [f32], right: vec3, a: vec3, d: vec3, wa: f32, wd: f32, ra: f32, rd: f32, ua: f32, ud: f32, va: f32, vd: f32, tw: f32, m: vec4, count: i32) {
+    let f = unit(cross(right, d - a))
+    let r = unit(cross(d - a, f))
+    for i in 0i32..count {
+        let front = i < count / 2
+        for j in 0i32..6i32 {
+            let top = j == 2 || j == 3 || j == 4
+            let index = if j == 1 || j == 2 || j == 3 {
+                i + 1
+            } else {
+                i
+            }
+            let angle = index.to_f32() * TAU / count.to_f32()
+            let u = cosine(angle)
+            let v = wave(angle)
+            let p = if top {
+                d + r * (u * wd) + f * (v * rd)
+            } else {
+                a + r * (u * wa) + f * (v * ra)
+            }
+            let uv = if top {
+                ud
+            } else {
+                ua
+            }
+            let texel = if front {
+                962.0 - uv - u * tw
+            } else {
+                uv + u * tw
+            }
+            stamp(mut b, p, unit(r * u + f * v), m, texel, if top {
+                vd
+            } else {
+                va
+            })
+        }
+    }
+}
+
+fn person(mut b: [f32], p: vec3, a: f32, t: f32, move: f32, id: i32, weapon: i32, close: bool) {
+    let f = north(a)
+    let r = east(a)
+    let swing = wave(t) * move
+    let hip = p + rise(0.916 + abs(swing) * 0.037)
+    let shoulder = hip + rise(0.593) + f * (0.039 + 0.074 * move)
+    let color = match id % 6 {
+        0 => 0xfdfbe9,
+        1 => 0x9eb7f2,
+        2 => 0xff705a,
+        3 => 0x7f9277,
+        4 => 0x79adc9,
+        _ => 0xffb652,
+    }
+    let jacket = ink(color, 40.0)
+    let denim = ink(0xffffff, 40.0)
+    let black = flat(0x141419)
+    let detail = if close {
+        14
+    } else {
+        6
+    }
+    let waist = hip + rise(0.087)
+    let neck = shoulder + rise(0.113) + f * 0.021
+    let collar = shoulder + rise(0.038)
+    let upper = neck + rise(0.189) + f * 0.016
+    let chest = shoulder - rise(0.137)
+    tailor(mut b, r, hip - rise(0.034), waist, 0.172, 0.169, 0.125, 0.137, 241.0, 241.0, 654.0, 538.0, 106.0, denim, detail)
+    tailor(mut b, r, waist - rise(0.019), chest, 0.184, 0.203, 0.141, 0.159, 241.0, 241.0, 535.0, 300.0, 112.0, jacket, detail)
+    tailor(mut b, r, chest, shoulder, 0.203, 0.221, 0.159, 0.142, 241.0, 241.0, 300.0, 211.0, 118.0, jacket, detail)
+    tailor(mut b, r, shoulder, neck, 0.221, 0.089, 0.142, 0.099, 241.0, 241.0, 211.0, 139.0, 91.0, jacket, detail)
+    tailor(mut b, r, collar, neck + rise(0.048), 0.085, 0.094, 0.114, 0.117, 242.0, 242.0, 143.0, 95.0, 46.0, denim, detail)
+    tailor(mut b, r, neck + rise(0.048), upper, 0.094, 0.084, 0.117, 0.12, 242.0, 242.0, 95.0, 22.0, 51.0, denim, detail)
+    tailor(mut b, r, upper, upper + rise(0.032), 0.084, 0.001, 0.12, 0.001, 242.0, 242.0, 22.0, 3.0, 30.0, denim, detail)
+    if close {
+        let hood = shoulder - f * 0.096
+        tailor(mut b, r, hood - rise(0.087), hood + rise(0.045), 0.065, 0.131, 0.071, 0.096, 244.0, 244.0, 235.0, 174.0, 71.0, denim, 14)
+        tailor(mut b, r, hood + rise(0.045), hood + rise(0.129), 0.131, 0.081, 0.096, 0.035, 244.0, 244.0, 174.0, 134.0, 56.0, denim, 14)
+        solid(mut b, upper + f * 0.13 - rise(0.044), r * 0.082, rise(0.009), f * 0.071, black)
+    }
+    for j in 0i32..2i32 {
+        let s = j.to_f32() * 2.0 - 1.0
+        let leg = hip + r * (s * 0.087)
+        let foot = p + r * (s * 0.142) + f * (swing * 0.391 * s) + rise(0.132 + max(0.0, s * cosine(t) * move) * 0.226)
+        let knee = (leg + foot) * 0.5 + f * (0.041 + max(0.0, s * cosine(t) * move) * 0.211)
+        tailor(mut b, r, foot, knee, 0.071, 0.076, 0.086, 0.089, 240.0 + s * 115.0, 240.0 + s * 83.0, 1142.0, 831.0, 34.0, denim, detail)
+        tailor(mut b, r, knee, leg + rise(0.086), 0.076, 0.104, 0.089, 0.133, 240.0 + s * 83.0, 240.0 + s * 59.0, 831.0, 556.0, 42.0, denim, detail)
+        let sole = foot - rise(0.114) + f * 0.061
+        tailor(mut b, r, sole, foot, 0.078, 0.066, 0.143, 0.078, 240.0 + s * 120.0, 240.0 + s * 115.0, 1244.0, 1144.0, 36.0, denim, detail)
+        solid(mut b, sole, r * 0.069, rise(0.017), f * 0.127, black)
+        let arm = shoulder + r * (s * 0.192) - rise(0.047)
+        let mut hand = arm - rise(0.598) + f * (0.091 - s * swing * 0.369) + r * (s * 0.062)
+        if weapon >= 0 {
+            hand = shoulder + r * (0.157 + s * 0.041) + f * (0.541 - 0.078 * s) - rise(0.137)
+        }
+        let elbow = (arm + hand) * 0.5 - f * 0.092 - rise(0.091) + r * (s * 0.047)
+        tailor(mut b, r, hand, elbow, 0.051, 0.071, 0.053, 0.071, 240.0 + s * 202.0, 240.0 + s * 169.0, 565.0, 399.0, 23.0, jacket, detail)
+        tailor(mut b, r, elbow, arm, 0.071, 0.093, 0.071, 0.1, 240.0 + s * 169.0, 240.0 + s * 126.0, 399.0, 222.0, 27.0, jacket, detail)
+        tailor(mut b, r, arm, arm + rise(0.093) - r * (s * 0.036), 0.093, 0.016, 0.1, 0.02, 240.0 + s * 126.0, 240.0 + s * 96.0, 222.0, 198.0, 16.0, jacket, detail)
+        oval(mut b, hand - rise(0.035), vec3(0.053, 0.085, 0.062), 6, 4, black)
+    }
+    if weapon >= 0 {
+        let hand = shoulder + r * 0.174 + f * 0.51 - rise(0.051)
+        let l = if weapon == 0 {
+            0.185
+        } else {
+            0.454
+        }
+        solid(mut b, hand + f * (l - 0.102), r * 0.043, rise(0.075), f * l, black)
+        solid(mut b, hand - rise(0.088), r * 0.042, rise(0.108), f * 0.048, black)
+        if weapon > 0 {
+            solid(mut b, hand + f * 0.231 - rise(0.086), r * 0.047, rise(0.046), f * 0.131, flat(0x754135))
+            solid(mut b, hand - f * 0.239, r * 0.062, rise(0.089), f * 0.216, black)
+        }
+    }
+}
+
+fn interior(mut b: [f32], store: i32) {
+    let dark = ink(0x302836, 7.0)
+    let ivory = ink(0xc6b7a8, 7.0)
+    let neon = ink(if store == 1 {
+        0x65ffd2
+    } else {
+        0xffd9a6
+    }, 7.0)
+    let shelf = ink(0x7c5945, 47.0)
+    sheet(mut b, rise(4.999), dx(5.0), dz(6.0), ink(0x4e4b47, 7.0))
+    sheet(mut b, rise(-0.01), dx(5.0), dz(6.0), ink(0x9f978d, 46.0))
+    for j in 0i32..12i32 {
+        block(mut b, vec3(0.0, 4.95, j.to_f32() - 5.5), 9.98, 0.129, 0.08, ink(0x5e584c, 7.0))
+    }
+    let goods = ink(0xffffff, 41.0 + store.to_f32())
+    for i in 0i32..2i32 {
+        let s = i.to_f32() * 2.0 - 1.0
+        let x = dx(4.13 * s)
+        sheet(mut b, dx(4.62 * s) + rise(2.5), dz(6.0), rise(2.5), dark)
+        sheet(mut b, dz(5.99 * s) + rise(2.5), dx(5.0), rise(2.5), dark)
+        for j in 0i32..4i32 {
+            let o = x + dz(j.to_f32() * 3.0 - 4.5) + rise(1.68)
+            block(mut b, o + dx(0.16 * s), 0.24, 3.35, 3.0, dark)
+            sheet(mut b, o, dz(1.474 * s), rise(-1.526), goods)
+            for k in 0i32..5i32 {
+                let line = o + rise(k.to_f32() * 0.762 - 1.524)
+                block(mut b, line, 0.181, 0.036, 3.0, flat(0x403d39))
+            }
+        }
+    }
+    for k in 0i32..4i32 {
+        let p = vec3(0.0, 4.816, k.to_f32() * 2.4 - 3.6)
+        block(mut b, p, 5.8, 0.054, 0.26, ink(0xffe6cd, 7.0))
+    }
+    for i in 0i32..2i32 {
+        block(mut b, vec3(i.to_f32() * 8.4 - 4.2, 3.42, 0.0), 0.069, 0.116, 12.0, neon)
+        block(mut b, vec3(0.0, 3.45, i.to_f32() * 11.71 - 5.86), 9.8, 0.099, 0.15, neon)
+    }
+    sheet(mut b, vec3(0.0, 2.904, 5.875), dx(3.62), rise(-0.462), ink(0xffffff, 20.0 + store.to_f32()))
+    sheet(mut b, vec3(0.0, 1.26, -5.9), dx(1.6), rise(1.26), ink(0x886588, 7.0))
+    sheet(mut b, vec3(0.0, 2.85, -5.84), dx(-1.4), rise(-0.35), ink(0xffffff, 28.0))
+    for j in 0i32..4i32 {
+        sheet(mut b, vec3(j.to_f32() * 2.44 - 3.66, 1.255, 5.73), dx(1.214), rise(-1.204), goods)
+    }
+    block(mut b, vec3(0.0, 0.582, 3.92), 6.98, 1.164, 0.88, shelf)
+    block(mut b, vec3(0.0, 1.15, 3.92), 7.09, 0.146, 1.08, ivory)
+    block(mut b, vec3(0.0, 1.005, 3.47), 6.91, 0.073, 0.06, neon)
+    block(mut b, vec3(1.33, 1.408, 3.99), 0.65, 0.43, 0.48, dark)
+    block(mut b, vec3(1.33, 1.452, 3.73), 0.52, 0.273, 0.045, ink(0x5ff7ce, 7.0))
+    if store == 0 {
+        block(mut b, vec3(-1.02, 1.44, 3.78), 0.71, 0.44, 0.58, flat(0xe2b877))
+        block(mut b, vec3(-1.02, 1.45, 3.78), 0.13, 0.46, 0.59, ivory)
+    }
+    person(mut b, vec3(0.0, 0.0, 4.92), PI, 0.0, 0.0, store + 6, -1, true)
+}
+
+fn crowd(mut b: [f32], g: Game, eye: vec3, f: vec3) {
+    for i in 0i32..30i32 {
+        let c = g.cars[i]
+        let q = c.p - eye
+        let d = q.len()
+        if i != g.car && d < 106.0 && q.dot(f) > -4.0 && c.p.z < 199.0 {
+            let p = c.p + rise(if abs(lane(c.p.x)) > 7.0 && abs(lane(c.p.z)) > 7.0 {
+                0.16
+            } else {
+                0.0
+            })
+            auto(mut b, p, c.yaw, c.model, c.paint, c.speed < 1.0, c.roll, d < 13.0)
+            if i >= 27 {
+                let t = basis(p, c.yaw)
+                part(mut b, t, 0.0, 1.468, 0.0, 1.35, 0.108, 0.24, flat(0x232131))
+                if c.hull > 0.0 {
+                    let red = (g.time * 21.0).sin() > 0.0
+                    part(mut b, t, -0.413, 1.596, 0.0, 0.51, 0.159, 0.28, ink(if red {
+                        0xff173d
+                    } else {
+                        0x8c1940
+                    }, 7.0))
+                    part(mut b, t, 0.413, 1.596, 0.0, 0.51, 0.159, 0.28, ink(if red {
+                        0x1a2682
+                    } else {
+                        0x22baff
+                    }, 7.0))
+                    if c.stop > 1.26 {
+                        rod(mut b, p + rise(1.25), g.p + rise(1.14), 0.012, ink(0xffdc58, 7.0))
+                    }
+                }
+            }
+        }
+    }
+    for i in 0i32..48i32 {
+        let a = g.people[i]
+        let q = a.p - eye
+        if q.len() < 61.0 && q.dot(f) > -2.0 && a.down <= 0.0 {
+            let v = a.p + rise(if abs(lane(a.p.z)) > 7.0 {
+                0.16
+            } else {
+                0.0
+            })
+            person(mut b, v, a.yaw, g.time * 5.27 * a.pace, 0.8, i + 1, -1, q.len() < 23.0)
+        }
+    }
+}
