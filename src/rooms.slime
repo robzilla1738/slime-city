@@ -1,0 +1,131 @@
+// Shop interiors.
+fn interior(mut b: [f32], store: i32) {
+    let dark = coat(0x4a4038, 101.0, 0.31)
+    let ivory = coat(0xc6b7a8, 1.0, 0.0)
+    let neon = ink(if store == 1 {
+        0x65ffd2
+    } else {
+        0xffd9a6
+    }, 7.0)
+    let shelf = ink(0x7c5945, 47.0)
+    sheet(mut b, rise(4.999), dx(5.0), dz(6.0), coat(0x8e8a84, 1.0, 0.0))
+    sheet(mut b, rise(-0.01), dx(5.0), dz(6.0), coat(0x9f978d, 46.0, 0.0))
+    for j in 0i32..12i32 {
+        block(mut b, vec3(0.0, 4.95, j.to_f32() - 5.5), 9.98, 0.129, 0.08, coat(0x3a3833, 1.0, 0.0))
+    }
+    let goods = ink(0xffffff, if store >= 4 {
+        72.0 + store.to_f32()
+    } else {
+        41.0 + store.to_f32()
+    })
+    if store >= 4 {
+        display_stock(mut b, store)
+    }
+    for i in 0i32..2i32 {
+        let s = i.to_f32() * 2.0 - 1.0
+        let x = dx(4.13 * s)
+        sheet(mut b, dx(4.62 * s) + rise(2.5), dz(6.0), rise(2.5), dark)
+        sheet(mut b, dz(5.99 * s) + rise(2.5), dx(5.0), rise(2.5), dark)
+        for j in 0i32..4i32 {
+            let o = x + dz(j.to_f32() * 3.0 - 4.5) + rise(1.68)
+            block(mut b, o + dx(0.16 * s), 0.24, 3.35, 3.0, dark)
+            sheet(mut b, o, dz(1.474 * s), rise(-1.526), goods)
+            for k in 0i32..5i32 {
+                let line = o + rise(k.to_f32() * 0.762 - 1.524)
+                block(mut b, line, 0.181, 0.036, 3.0, coat(0x403d39, 1.0, 0.0))
+            }
+        }
+    }
+    for k in 0i32..4i32 {
+        let p = vec3(0.0, 4.816, k.to_f32() * 2.4 - 3.6)
+        block(mut b, p, 5.8, 0.054, 0.26, ink(0xffe6cd, 88.0))
+    }
+    for i in 0i32..2i32 {
+        block(mut b, vec3(i.to_f32() * 8.4 - 4.2, 3.42, 0.0), 0.069, 0.116, 12.0, neon)
+        block(mut b, vec3(0.0, 3.45, i.to_f32() * 11.71 - 5.86), 9.8, 0.099, 0.15, neon)
+    }
+    sheet(mut b, vec3(0.0, 2.904, 5.875), dx(3.62), rise(-0.462), ink(0xffffff, match store {
+        4 => 31.0,
+        5 => 36.0,
+        6 => 32.0,
+        7 => 37.0,
+        _ => 20.0 + store.to_f32(),
+    }))
+    sheet(mut b, vec3(0.0, 1.26, -5.9), dx(1.6), rise(1.26), coat(0x10161a, 5.0, 0.0))
+    sheet(mut b, vec3(0.0, 2.85, -5.84), dx(-1.4), rise(-0.35), ink(0xffffff, 28.0))
+    for j in 0i32..4i32 {
+        sheet(mut b, vec3(j.to_f32() * 2.44 - 3.66, 1.255, 5.73), dx(1.214), rise(-1.204), goods)
+    }
+    block(mut b, vec3(0.0, 0.582, 3.92), 6.98, 1.164, 0.88, shelf)
+    block(mut b, vec3(0.0, 1.15, 3.92), 7.09, 0.146, 1.08, ivory)
+    block(mut b, vec3(0.0, 1.005, 3.47), 6.91, 0.073, 0.06, neon)
+    block(mut b, vec3(1.33, 1.408, 3.99), 0.65, 0.43, 0.48, dark)
+    block(mut b, vec3(1.33, 1.452, 3.73), 0.52, 0.273, 0.045, ink(0x5ff7ce, 7.0))
+    if store == 1 {
+        for j in 0i32..2i32 {
+            let x = (j.to_f32() - 0.5) * 3.64
+            block(mut b, vec3(x, 1.66, 5.64), 3.18, 1.44, 0.086, coat(0x14191f, 1.0, 0.0))
+            for k in 0i32..9i32 {
+                block(mut b, vec3(x, 1.05 + k.to_f32() * 0.15, 5.55), 3.17, 0.027, 0.069, coat(0x635441, 1.0, 0.0))
+            }
+            block(mut b, vec3(x, 2.35, 5.51), 3.19, 0.033, 0.08, ink(0xffdf98, 7.0))
+        }
+        for i in 0i32..5i32 {
+            let position = match i {
+                0 => vec3(-1.21, 1.61, 3.92),
+                1 => vec3(-2.17, 1.47, 5.35),
+                2 => vec3(-2.11, 2.03, 5.35),
+                3 => vec3(1.32, 2.03, 5.35),
+                _ => vec3(1.79, 1.47, 5.35),
+            }
+            let scale = if i == 3 {
+                0.019
+            } else {
+                0.022
+            }
+            let t = mount(position, dz(-1.0), rise(1.0), dx(1.0), scale)
+            weapon_mesh(mut b, t, i, 0.0, 0.0)
+        }
+        block(mut b, vec3(-1.1, 1.258, 3.92), 0.86, 0.079, 0.37, coat(0x151821, 1.0, 0.0))
+        block(mut b, vec3(-1.21, 1.375, 3.92), 0.11, 0.21, 0.08, coat(0x181c21, 1.0, 0.0))
+    }
+    if store == 0 {
+        block(mut b, vec3(-1.02, 1.44, 3.78), 0.71, 0.44, 0.58, coat(0xe2b877, 1.0, 0.0))
+        block(mut b, vec3(-1.02, 1.45, 3.78), 0.13, 0.46, 0.59, ivory)
+    }
+    person(mut b, vec3(0.0, 0.0, 4.92), PI, 0.0, 0.0, store + 6, false, true, rise(0.0), rise(0.0))
+}
+
+fn display_stock(mut b: [f32], id: i32) {
+    let p = vec3(-1.58, 1.23, 3.91)
+    if id == 4 {
+        let metal = ink(0x615b4b, 6.0)
+        block(mut b, p + rise(0.14), 1.12, 0.23, 0.51, metal)
+        block(mut b, p + rise(0.399) - dz(0.179), 1.09, 0.43, 0.134, coat(0x463638, 1.0, 0.0))
+        block(mut b, p + rise(0.64), 1.12, 0.196, 0.546, metal)
+        for i in 0i32..3i32 {
+            let u = p + dx((i.to_f32() - 1.0) * 0.326)
+            block(mut b, u + rise(0.511), 0.168, 0.144, 0.125, coat(0x211821, 1.0, 0.0))
+            oval(mut b, u + rise(0.313), vec3(0.074, 0.074, 0.074), 10, 6, coat(0xfff2ce, 1.0, 0.0))
+        }
+    } else if id == 6 {
+        block(mut b, p + rise(0.099), 0.97, 0.19, 0.581, ink(0xae7d49, 47.0))
+        for i in 0i32..12i32 {
+            let u = p + dx((i % 4).to_f32() * 0.195 - 0.3) + dz((i / 4).to_f32() * 0.177 - 0.177)
+            oval(mut b, u + rise(0.224), vec3(0.092, 0.09, 0.092), 8, 5, flat(if i % 3 == 0 {
+                0xb52e21
+            } else {
+                0xf29624
+            }))
+        }
+    } else {
+        for i in 0i32..5i32 {
+            let h = if id == 7 {
+                0.054
+            } else {
+                0.117
+            }
+            block(mut b, p + rise((i.to_f32() + 0.5) * h) + dx(wave(i.to_f32() * 2.0) * 0.068), 0.69, h, 0.45, coat(match i { 0 => 0x2d4a63, 1 => 0x8d3b32, 2 => 0xc9b58a, 3 => 0x3f5a45, _ => 0x5a4a6b }, 1.0, 0.0))
+        }
+    }
+}

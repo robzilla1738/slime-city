@@ -1,0 +1,465 @@
+// Street furniture and pickups, built once and drawn many times.
+const WHEEL: i32 = 11
+const TRUCK_WHEEL: i32 = 12
+const COARSE: i32 = 16
+const LAMP: i32 = 30
+const TRIPLE: i32 = 31
+const SIGNAL: i32 = 32
+const MAST: i32 = 33
+const HYDRANT: i32 = 34
+const METER: i32 = 35
+const BIN: i32 = 36
+const MAILBOX: i32 = 37
+const BENCH: i32 = 38
+const SHELTER: i32 = 39
+const NEWS: i32 = 40
+const CONE: i32 = 41
+const BARRIER: i32 = 42
+const STOP: i32 = 43
+const COPTER: i32 = 44
+const ROTOR: i32 = 45
+const PARCEL: i32 = 46
+const MEDKIT: i32 = 47
+const ARMOR: i32 = 48
+const CACHE: i32 = 49
+const TOKEN: i32 = 50
+const RAMP: i32 = 51
+const TABLE: i32 = 52
+const PLANTER: i32 = 53
+const TARGET: i32 = 54
+const GULL: i32 = 55
+const DUMPSTER: i32 = 56
+const TIRE: i32 = 57
+const HOOD: i32 = 58
+const SCRAP: i32 = 59
+const CASE: i32 = 60
+const MODELS: i32 = 61
+
+fn tube(mut b: [f32], a: vec3, d: vec3, r: f32, n: i32, c: vec4) {
+    let dir = unit(d - a)
+    let x = unit(cross(dir, if abs(dir.y) > 0.9 { dx(1.0) } else { rise(1.0) }))
+    let z = cross(x, dir)
+    for i in 0i32..n {
+        let t0 = TAU * i.to_f32() / n.to_f32()
+        let t1 = TAU * (i + 1).to_f32() / n.to_f32()
+        let n0 = x * cosine(t0) + z * wave(t0)
+        let n1 = x * cosine(t1) + z * wave(t1)
+        vertex(mut b, a + n0 * r, n0, c, 0.0, 0.0)
+        vertex(mut b, a + n1 * r, n1, c, 1.0, 0.0)
+        vertex(mut b, d + n1 * r, n1, c, 1.0, 1.0)
+        vertex(mut b, d + n1 * r, n1, c, 1.0, 1.0)
+        vertex(mut b, d + n0 * r, n0, c, 0.0, 1.0)
+        vertex(mut b, a + n0 * r, n0, c, 0.0, 0.0)
+    }
+}
+
+fn dial(mut b: [f32], o: vec3, x: vec3, y: vec3, n: i32, c: vec4) {
+    let f = unit(cross(x, y))
+    for i in 0i32..n {
+        let t0 = TAU * i.to_f32() / n.to_f32()
+        let t1 = TAU * (i + 1).to_f32() / n.to_f32()
+        let u = vec2(cosine(t0), wave(t0))
+        let v = vec2(cosine(t1), wave(t1))
+        three(mut b, o, o + x * u.x + y * u.y, o + x * v.x + y * v.y, f, c, vec2(0.0, 0.0), u, v)
+    }
+}
+
+// Three lenses in a black housing with visors, facing -Z.
+fn signal_head(mut b: [f32], o: vec3) {
+    let shell = coat(0x14171a, 1.0, 0.0)
+    block(mut b, o, 0.34, 1.06, 0.20, shell)
+    sheet(mut b, o + dz(0.03), dx(0.30), rise(0.64), coat(0x0c0e10, 1.0, 0.0))
+    for k in 0i32..3i32 {
+        let p = o + rise(0.335 - k.to_f32() * 0.335) - dz(0.108)
+        dial(mut b, p, dx(-0.128), rise(0.128), 16, coat(0xffffff, 70.0 + k.to_f32(), 0.0))
+        // Visor
+        for i in 0i32..8i32 {
+            let t0 = PI * (i.to_f32() / 8.0 * 1.3 - 0.15)
+            let t1 = PI * ((i + 1).to_f32() / 8.0 * 1.3 - 0.15)
+            let u = dx(cosine(t0) * 0.142) + rise(wave(t0) * 0.142)
+            let v = dx(cosine(t1) * 0.142) + rise(wave(t1) * 0.142)
+            quad(mut b, p + u, p + v, p + v - dz(0.17), p + u - dz(0.17), shell)
+        }
+    }
+}
+
+fn walk_head(mut b: [f32], o: vec3) {
+    block(mut b, o, 0.12, 0.46, 0.42, coat(0x1b1e20, 1.0, 0.0))
+    sheet(mut b, o - dx(0.064), dz(-0.16), rise(0.17), coat(0xffb070, 88.0, 0.0))
+}
+
+fn pole(mut b: [f32], h: f32, r0: f32, r1: f32, c: vec4) {
+    let prof = [vec2(r0 * 2.1, 0.0), vec2(r0 * 2.1, 0.10), vec2(r0 * 1.5, 0.22), vec2(r0 * 1.12, 0.70), vec2(r0, 0.80), vec2(r1, h)]
+    lathe(mut b, rise(0.0), prof, 10, c)
+}
+
+fn furnish(mut b: [f32], i: i32) {
+    let o = origin()
+    let green = coat(0x23362c, 1.0, 0.0)
+    let grey = coat(0x7e8486, 1.0, 0.0)
+    let dark = coat(0x191c1e, 1.0, 0.0)
+    let steel = coat(0x9a9fa3, 6.0, 0.0)
+    match i {
+        LAMP => {
+            // Cobra head on a curved arm over the street (+Z)
+            pole(mut b, 8.2, 0.105, 0.062, coat(0x6c7274, 1.0, 0.0))
+            let mut a = rise(8.1)
+            for k in 1i32..7i32 {
+                let t = k.to_f32() / 6.0
+                let p = vec3(0.0, 8.1 + 0.75 * wave(t * 1.5707), 2.2 * t)
+                tube(mut b, a, p, 0.042, 7, coat(0x6c7274, 1.0, 0.0))
+                a = p
+            }
+            oval(mut b, vec3(0.0, 8.84, 2.42), vec3(0.15, 0.095, 0.36), 12, 6, coat(0x868c8e, 1.0, 0.0))
+            solid(mut b, vec3(0.0, 8.765, 2.44), dx(0.11), rise(0.028), dz(0.22), coat(0xffd9a0, 8.0, 0.0))
+        }
+        TRIPLE => {
+            // Path of Gold standard: fluted post, three globes
+            let prof = [vec2(0.27, 0.0), vec2(0.27, 0.16), vec2(0.19, 0.24), vec2(0.21, 0.62), vec2(0.13, 0.78), vec2(0.10, 1.0), vec2(0.072, 4.2), vec2(0.11, 4.3), vec2(0.06, 4.44)]
+            lathe(mut b, rise(0.0), prof, 12, coat(0x1d3a30, 1.0, 0.0))
+            for k in 0i32..3i32 {
+                let x = (k - 1).to_f32() * 0.62
+                let y = if k == 1 { 4.98 } else { 4.56 }
+                tube(mut b, rise(4.25), vec3(x, y - 0.28, 0.0), 0.032, 7, coat(0x1d3a30, 1.0, 0.0))
+                let globe = [vec2(0.05, -0.30), vec2(0.15, -0.22), vec2(0.20, -0.02), vec2(0.18, 0.12), vec2(0.09, 0.23), vec2(0.03, 0.27)]
+                lathe(mut b, vec3(x, y, 0.0), globe, 12, coat(0xfff0d0, 8.0, 0.0))
+                oval(mut b, vec3(x, y + 0.29, 0.0), vec3(0.03, 0.06, 0.03), 6, 4, coat(0xb98e3e, 6.0, 0.0))
+            }
+        }
+        SIGNAL => {
+            pole(mut b, 3.5, 0.075, 0.062, green)
+            signal_head(mut b, vec3(0.0, 3.45, -0.14))
+            walk_head(mut b, vec3(-0.16, 2.35, 0.0))
+            block(mut b, vec3(0.0, 1.1, -0.09), 0.09, 0.15, 0.06, coat(0xe8b72e, 1.0, 0.0))
+        }
+        MAST => {
+            pole(mut b, 5.9, 0.12, 0.09, green)
+            tube(mut b, rise(5.55), vec3(-5.2, 6.0, 0.0), 0.062, 8, green)
+            signal_head(mut b, vec3(-4.9, 5.75, -0.16))
+            signal_head(mut b, vec3(-2.1, 5.55, -0.16))
+            signal_head(mut b, vec3(0.0, 3.6, -0.18))
+            walk_head(mut b, vec3(-0.2, 2.4, 0.0))
+        }
+        HYDRANT => {
+            // San Francisco's squat white high-pressure hydrant
+            let white = coat(0xe8e8e2, 4.0, 0.0)
+            let prof = [vec2(0.20, 0.0), vec2(0.20, 0.05), vec2(0.145, 0.07), vec2(0.13, 0.50), vec2(0.175, 0.52), vec2(0.175, 0.57), vec2(0.14, 0.62), vec2(0.10, 0.72), vec2(0.035, 0.76), vec2(0.035, 0.82), vec2(0.0, 0.82)]
+            lathe(mut b, rise(0.0), prof, 14, white)
+            tube(mut b, vec3(-0.22, 0.44, 0.0), vec3(0.22, 0.44, 0.0), 0.062, 9, white)
+            tube(mut b, vec3(0.0, 0.40, 0.0), vec3(0.0, 0.40, 0.21), 0.08, 9, white)
+            for j in 0i32..2i32 { oval(mut b, vec3(j.to_f32() * 0.46 - 0.23, 0.44, 0.0), vec3(0.035, 0.072, 0.072), 8, 6, coat(0x2a4f8f, 4.0, 0.0)) }
+            oval(mut b, vec3(0.0, 0.40, 0.22), vec3(0.09, 0.09, 0.035), 10, 5, coat(0x2a4f8f, 4.0, 0.0))
+        }
+        METER => {
+            lathe(mut b, rise(0.0), [vec2(0.034, 0.0), vec2(0.030, 1.06)], 8, grey)
+            block(mut b, rise(1.18), 0.15, 0.26, 0.13, dark)
+            oval(mut b, rise(1.31), vec3(0.085, 0.09, 0.066), 10, 6, coat(0x3b4043, 4.0, 0.0))
+            sheet(mut b, vec3(0.0, 1.24, 0.067), dx(0.045), rise(0.03), coat(0x9fc79a, 88.0, 0.0))
+        }
+        BIN => {
+            let prof = [vec2(0.27, 0.0), vec2(0.30, 0.06), vec2(0.31, 0.86), vec2(0.33, 0.90), vec2(0.30, 0.96), vec2(0.16, 1.08), vec2(0.0, 1.10)]
+            lathe(mut b, rise(0.0), prof, 14, coat(0x1d3b31, 1.0, 0.0))
+            for k in 0i32..14i32 {
+                let a = TAU * k.to_f32() / 14.0
+                block(mut b, north(a) * 0.315 + rise(0.46), 0.025, 0.72, 0.025, coat(0x14291f, 1.0, 0.0))
+            }
+            block(mut b, vec3(0.0, 0.93, 0.27), 0.32, 0.12, 0.10, dark)
+        }
+        MAILBOX => {
+            let blue = coat(0x1b3a78, 4.0, 0.0)
+            block(mut b, rise(0.68), 0.52, 0.86, 0.54, blue)
+            for k in 0i32..8i32 {
+                let a = PI * k.to_f32() / 8.0
+                let d = PI * (k + 1).to_f32() / 8.0
+                let u = vec3(0.0, 1.11 + wave(a) * 0.27, cosine(a) * 0.27)
+                let v = vec3(0.0, 1.11 + wave(d) * 0.27, cosine(d) * 0.27)
+                panel(mut b, u - dx(0.26), v - dx(0.26), v + dx(0.26), u + dx(0.26), unit(u + v - rise(2.22)), blue)
+                for j in 0i32..2i32 {
+                    let x = dx(j.to_f32() * 0.52 - 0.26)
+                    three(mut b, rise(1.11) + x, u + x, v + x, x * 3.8, blue, vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0))
+                }
+            }
+            for k in 0i32..4i32 { block(mut b, vec3((k % 2).to_f32() * 0.44 - 0.22, 0.12, (k / 2).to_f32() * 0.44 - 0.22), 0.05, 0.25, 0.05, dark) }
+            sheet(mut b, vec3(0.0, 0.86, 0.273), dx(-0.17), rise(0.09), coat(0xe8ecf4, 4.0, 0.0))
+            block(mut b, vec3(0.0, 1.22, 0.235), 0.38, 0.03, 0.05, dark)
+        }
+        BENCH => {
+            let wood = coat(0x8a5a36, 47.0, 0.0)
+            for k in 0i32..4i32 { block(mut b, vec3(0.0, 0.45, k.to_f32() * 0.125 - 0.19), 1.8, 0.035, 0.105, wood) }
+            for k in 0i32..3i32 { solid(mut b, vec3(0.0, 0.60 + k.to_f32() * 0.125, -0.27 - k.to_f32() * 0.03), dx(0.9), vec3(0.0, 0.05, -0.012), vec3(0.0, 0.004, 0.016), wood) }
+            for j in 0i32..2i32 {
+                let x = j.to_f32() * 1.5 - 0.75
+                rod(mut b, vec3(x, 0.0, 0.18), vec3(x, 0.44, 0.18), 0.025, dark)
+                rod(mut b, vec3(x, 0.0, -0.24), vec3(x, 0.92, -0.35), 0.025, dark)
+                rod(mut b, vec3(x, 0.43, 0.2), vec3(x, 0.43, -0.28), 0.025, dark)
+                rod(mut b, vec3(x, 0.66, 0.2), vec3(x, 0.66, -0.3), 0.022, dark)
+                rod(mut b, vec3(x, 0.43, 0.2), vec3(x, 0.66, 0.2), 0.02, dark)
+            }
+        }
+        SHELTER => {
+            // Muni shelter with its red wave roof
+            let red = coat(0xa81e2a, 4.0, 0.0)
+            for k in 0i32..12i32 {
+                let u = k.to_f32() / 12.0
+                let v = (k + 1).to_f32() / 12.0
+                let a = vec3(-2.1 + 4.2 * u, 2.55 + 0.10 * wave(u * TAU), 0.0)
+                let d = vec3(-2.1 + 4.2 * v, 2.55 + 0.10 * wave(v * TAU), 0.0)
+                let n = unit(cross(dz(1.0), d - a))
+                for s in 0i32..2i32 {
+                    let w = 0.05 * s.to_f32()
+                    panel(mut b, a + dz(0.95) + rise(w), d + dz(0.95) + rise(w), d - dz(0.75) + rise(w), a - dz(0.75) + rise(w), n * (s.to_f32() * 2.0 - 1.0), red)
+                }
+                panel(mut b, a + dz(0.95), d + dz(0.95), d + dz(0.95) + rise(0.05), a + dz(0.95) + rise(0.05), dz(1.0), red)
+            }
+            for k in 0i32..4i32 { rod(mut b, vec3(k.to_f32() * 1.3 - 1.95, 0.0, -0.6), vec3(k.to_f32() * 1.3 - 1.95, 2.55, -0.6), 0.035, steel) }
+            for k in 0i32..3i32 { sheet(mut b, vec3(k.to_f32() * 1.3 - 1.3, 1.25, -0.6), dx(0.6), rise(0.92), coat(0x24363a, 5.0, 0.0)) }
+            block(mut b, vec3(2.0, 1.25, 0.0), 0.12, 1.9, 1.25, dark)
+            for s in 0i32..2i32 {
+                let x = s.to_f32() * 2.0 - 1.0
+                sheet(mut b, vec3(2.0 + x * 0.064, 1.28, 0.0), dz(-0.55 * x), rise(0.84), coat(0xffffff, 57.0, 0.0))
+            }
+            block(mut b, vec3(-0.4, 0.46, -0.38), 2.4, 0.05, 0.30, coat(0x8f1b25, 4.0, 0.0))
+            for k in 0i32..3i32 { block(mut b, vec3(k.to_f32() * 1.0 - 1.4, 0.23, -0.38), 0.05, 0.46, 0.22, dark) }
+        }
+        NEWS => {
+            for k in 0i32..4i32 {
+                let x = k.to_f32() * 0.47 - 0.70
+                let c = coat(match k { 0 => 0xb0241f, 1 => 0x2a5c9a, 2 => 0xd9a11e, _ => 0x3c7a4c }, 4.0, 0.0)
+                block(mut b, vec3(x, 0.72, 0.0), 0.43, 0.72, 0.42, c)
+                sheet(mut b, vec3(x, 0.82, 0.213), dx(0.16), rise(0.20), coat(0x141a1c, 5.0, 0.0))
+                block(mut b, vec3(x, 0.18, 0.0), 0.08, 0.36, 0.08, dark)
+                sheet(mut b, vec3(x, 0.54, 0.214), dx(0.15), rise(0.05), coat(0xeeeeea, 1.0, 0.0))
+            }
+            block(mut b, rise(0.03), 1.95, 0.05, 0.40, dark)
+        }
+        CONE => {
+            let orange = coat(0xe5511a, 1.0, 0.0)
+            block(mut b, rise(0.02), 0.36, 0.035, 0.36, dark)
+            lathe(mut b, rise(0.03), [vec2(0.14, 0.0), vec2(0.095, 0.26)], 12, orange)
+            lathe(mut b, rise(0.03), [vec2(0.097, 0.26), vec2(0.066, 0.44)], 12, coat(0xf2f2ee, 4.0, 0.0))
+            lathe(mut b, rise(0.03), [vec2(0.064, 0.44), vec2(0.025, 0.68), vec2(0.0, 0.69)], 12, orange)
+        }
+        BARRIER => {
+            for j in 0i32..2i32 {
+                let x = j.to_f32() * 2.0 - 1.0
+                rod(mut b, vec3(x, 0.0, 0.25), vec3(x, 1.1, 0.0), 0.03, grey)
+                rod(mut b, vec3(x, 0.0, -0.25), vec3(x, 1.1, 0.0), 0.03, grey)
+            }
+            for r in 0i32..2i32 {
+                for k in 0i32..8i32 {
+                    block(mut b, vec3(k.to_f32() * 0.30 - 1.05, 0.62 + r.to_f32() * 0.36, 0.05), 0.30, 0.22, 0.03, if (k + r) % 2 == 0 { coat(0xe5511a, 4.0, 0.0) } else { coat(0xf2f2ee, 4.0, 0.0) })
+                }
+            }
+            oval(mut b, vec3(0.95, 1.22, 0.0), vec3(0.09, 0.09, 0.05), 10, 6, coat(0xff9a2a, 87.0, 0.0))
+        }
+        STOP => {
+            lathe(mut b, rise(0.0), [vec2(0.032, 0.0), vec2(0.03, 2.55)], 7, grey)
+            for k in 0i32..8i32 {
+                let a = TAU * (k.to_f32() + 0.5) / 8.0
+                let d = TAU * (k.to_f32() + 1.5) / 8.0
+                let c = vec3(0.0, 2.36, -0.045)
+                let u = vec3(cosine(a), wave(a), 0.0)
+                let v = vec3(cosine(d), wave(d), 0.0)
+                three(mut b, c, c + u * 0.40, c + v * 0.40, dz(-1.0), coat(0xf0f0ea, 4.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0))
+                three(mut b, c - dz(0.004), c + u * 0.37 - dz(0.004), c + v * 0.37 - dz(0.004), dz(-1.0), coat(0xb0141c, 4.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0))
+                three(mut b, c + dz(0.01), c + u * 0.40 + dz(0.01), c + v * 0.40 + dz(0.01), dz(1.0), grey, vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0))
+            }
+            stop_letters(mut b)
+        }
+        COPTER => copter(mut b)
+        ROTOR => {
+            // Blurred disc plus blades
+            for k in 0i32..4i32 {
+                let a = TAU * k.to_f32() / 4.0
+                solid(mut b, north(a) * 2.7, east(a) * 0.13, rise(0.012), north(a) * 2.7, dark)
+            }
+            oval(mut b, rise(0.0), vec3(0.22, 0.10, 0.22), 10, 5, grey)
+        }
+        PARCEL => {
+            block(mut b, rise(0.22), 0.52, 0.40, 0.42, coat(0xb98a58, 1.0, 0.0))
+            block(mut b, rise(0.22), 0.09, 0.405, 0.425, coat(0xd9c28a, 4.0, 0.0))
+            sheet(mut b, vec3(0.13, 0.25, 0.212), dx(0.09), rise(0.06), coat(0xf2f2ee, 1.0, 0.0))
+        }
+        MEDKIT => {
+            block(mut b, rise(0.18), 0.46, 0.34, 0.20, coat(0xeeeeea, 4.0, 0.0))
+            for s in 0i32..2i32 {
+                let z = s.to_f32() * 0.206 - 0.103
+                block(mut b, vec3(0.0, 0.18, z), 0.22, 0.07, 0.01, coat(0xd01f27, 88.0, 0.0))
+                block(mut b, vec3(0.0, 0.18, z), 0.07, 0.22, 0.01, coat(0xd01f27, 88.0, 0.0))
+            }
+            tube(mut b, vec3(-0.09, 0.38, 0.0), vec3(0.09, 0.38, 0.0), 0.018, 6, dark)
+        }
+        ARMOR => {
+            block(mut b, rise(0.30), 0.44, 0.50, 0.16, coat(0x24303a, 1.0, 0.0))
+            for k in 0i32..3i32 { block(mut b, vec3(0.0, 0.16 + k.to_f32() * 0.14, 0.09), 0.34, 0.09, 0.05, coat(0x1a232b, 1.0, 0.0)) }
+            for j in 0i32..2i32 { block(mut b, vec3(j.to_f32() * 0.26 - 0.13, 0.60, 0.0), 0.09, 0.12, 0.12, coat(0x24303a, 1.0, 0.0)) }
+        }
+        CACHE => {
+            block(mut b, rise(0.17), 0.70, 0.30, 0.36, coat(0x3f4a34, 1.0, 0.0))
+            block(mut b, rise(0.33), 0.72, 0.05, 0.38, coat(0x353f2b, 1.0, 0.0))
+            for j in 0i32..2i32 { block(mut b, vec3(j.to_f32() * 0.40 - 0.20, 0.27, 0.19), 0.06, 0.09, 0.03, steel) }
+        }
+        TOKEN => {
+            // Little gold bridge tower
+            let gold = coat(0xe3b04b, 6.0, 0.0)
+            for j in 0i32..2i32 {
+                let x = j.to_f32() * 0.24 - 0.12
+                block(mut b, vec3(x, 0.42, 0.0), 0.075, 0.84, 0.09, gold)
+                block(mut b, vec3(x, 0.03, 0.0), 0.12, 0.06, 0.15, gold)
+            }
+            for k in 0i32..4i32 { block(mut b, vec3(0.0, 0.26 + k.to_f32() * 0.18, 0.0), 0.20, 0.045, 0.06, gold) }
+            block(mut b, rise(0.17), 0.66, 0.03, 0.14, gold)
+        }
+        RAMP => {
+            // Loading ramp of planks on a frame; climbs toward +Z
+            let wood = coat(0x9c7046, 47.0, 0.0)
+            quad(mut b, vec3(-1.7, 0.03, -3.4), vec3(1.7, 0.03, -3.4), vec3(1.7, 1.75, 2.9), vec3(-1.7, 1.75, 2.9), wood)
+            quad(mut b, vec3(-1.7, 0.0, -3.4), vec3(1.7, 0.0, -3.4), vec3(1.7, 1.68, 2.9), vec3(-1.7, 1.68, 2.9), dark)
+            for j in 0i32..2i32 {
+                let x = (j.to_f32() * 2.0 - 1.0) * 1.7
+                three(mut b, vec3(x, 0.0, -3.4), vec3(x, 1.72, 2.9), vec3(x, 0.0, 2.9), dx(x), coat(0xe5a21a, 1.0, 0.0), vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(1.0, 0.0))
+                for k in 0i32..4i32 { rod(mut b, vec3(x, 0.0, 2.8 - k.to_f32() * 1.3), vec3(x * 0.98, 1.68 - k.to_f32() * 0.36, 2.8 - k.to_f32() * 1.3), 0.05, dark) }
+            }
+            for k in 0i32..7i32 { solid(mut b, vec3(0.0, 0.14 + k.to_f32() * 0.243, -3.0 + k.to_f32() * 0.89), dx(1.7), vec3(0.0, 0.018, -0.005), vec3(0.0, 0.01, 0.04), coat(0xe8c43a, 1.0, 0.0)) }
+        }
+        TABLE => {
+            lathe(mut b, rise(0.0), [vec2(0.24, 0.0), vec2(0.22, 0.03), vec2(0.03, 0.06), vec2(0.03, 0.72)], 12, dark)
+            lathe(mut b, rise(0.72), [vec2(0.36, 0.0), vec2(0.38, 0.015), vec2(0.36, 0.03), vec2(0.0, 0.03)], 18, coat(0xd8d2c4, 114.0, 0.0))
+            lathe(mut b, rise(0.72), [vec2(0.02, 0.0), vec2(0.02, 1.65)], 7, steel)
+            for k in 0i32..8i32 {
+                let a = TAU * k.to_f32() / 8.0
+                let d = TAU * (k + 1).to_f32() / 8.0
+                let c = if k % 2 == 0 { coat(0x9c2b24, 1.0, 0.0) } else { coat(0xe9e2d0, 1.0, 0.0) }
+                three(mut b, rise(2.50), north(a) * 1.25 + rise(2.12), north(d) * 1.25 + rise(2.12), unit(north(a + 0.39) * 0.3 + rise(1.0)), c, vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0))
+                quad(mut b, north(a) * 1.25 + rise(2.12), north(d) * 1.25 + rise(2.12), north(d) * 1.25 + rise(1.99), north(a) * 1.25 + rise(1.99), c)
+            }
+            for k in 0i32..3i32 {
+                let a = TAU * k.to_f32() / 3.0 + 0.4
+                let p = north(a) * 0.82
+                lathe(mut b, p + rise(0.44), [vec2(0.19, 0.0), vec2(0.20, 0.02), vec2(0.0, 0.035)], 12, coat(0x6b4a2e, 47.0, 0.0))
+                for q in 0i32..4i32 {
+                    let e = north(TAU * q.to_f32() / 4.0 + a) * 0.16
+                    rod(mut b, p + e, p + e * 0.8 + rise(0.44), 0.011, dark)
+                }
+                solid(mut b, p + north(a) * 0.19 + rise(0.70), east(a) * 0.17, rise(0.14), north(a) * 0.012, dark)
+            }
+        }
+        PLANTER => {
+            lathe(mut b, rise(0.0), [vec2(0.36, 0.0), vec2(0.46, 0.52), vec2(0.49, 0.54), vec2(0.44, 0.58), vec2(0.40, 0.50), vec2(0.0, 0.50)], 16, coat(0x9c9588, 2.0, 0.0))
+            tree(mut b, rise(0.36), 1.0, SHRUB, 77, true)
+        }
+        TARGET => {
+            rod(mut b, rise(0.0), rise(1.1), 0.03, dark)
+            block(mut b, rise(0.03), 0.6, 0.05, 0.4, dark)
+            for k in 0i32..5i32 {
+                let r = 0.46 - k.to_f32() * 0.095
+                dial(mut b, vec3(0.0, 1.45, -0.03 - k.to_f32() * 0.004), dx(-r), rise(r), 24, coat(if k % 2 == 0 { 0xf2f0ea } else { 0xb5161c }, 4.0, 0.0))
+            }
+            dial(mut b, vec3(0.0, 1.45, -0.02), dx(0.46), rise(0.46), 24, dark)
+        }
+        GULL => {
+            let white = coat(0xf0f0ec, 1.0, 0.0)
+            oval(mut b, rise(0.0), vec3(0.075, 0.07, 0.20), 10, 6, white)
+            oval(mut b, vec3(0.0, 0.035, 0.21), vec3(0.045, 0.045, 0.06), 8, 5, white)
+            block(mut b, vec3(0.0, 0.03, 0.285), 0.02, 0.02, 0.06, coat(0xe0a020, 1.0, 0.0))
+            for j in 0i32..2i32 {
+                let s = j.to_f32() * 2.0 - 1.0
+                quad(mut b, vec3(s * 0.05, 0.03, 0.08), vec3(s * 0.36, 0.12, 0.10), vec3(s * 0.36, 0.12, -0.03), vec3(s * 0.05, 0.03, -0.08), coat(0xb9bec2, 1.0, 0.0))
+                quad(mut b, vec3(s * 0.36, 0.12, 0.10), vec3(s * 0.70, 0.06, 0.0), vec3(s * 0.70, 0.06, -0.05), vec3(s * 0.36, 0.12, -0.03), coat(0x6f757a, 1.0, 0.0))
+            }
+        }
+        DUMPSTER => {
+            block(mut b, rise(0.72), 1.9, 1.05, 1.15, coat(0x24543c, 112.0, 0.0))
+            solid(mut b, vec3(0.0, 1.29, 0.0), dx(0.97), rise(0.02), vec3(0.0, -0.06, 0.60), dark)
+            for k in 0i32..4i32 { block(mut b, vec3((k % 2).to_f32() * 1.6 - 0.8, 0.10, (k / 2).to_f32() * 0.9 - 0.45), 0.09, 0.2, 0.2, dark) }
+        }
+        TIRE => wheel(mut b, 0.35, 0.235)
+        HOOD => {
+            for k in 0i32..4i32 {
+                let z = k.to_f32() * 0.28 - 0.56
+                let y = 0.05 * wave(k.to_f32() * 0.9)
+                let q = 0.05 * wave((k + 1).to_f32() * 0.9)
+                quad(mut b, vec3(-0.65, y, z), vec3(0.65, y, z), vec3(0.62, q, z + 0.28), vec3(-0.62, q, z + 0.28), coat(0xffffff, 81.0, 0.0))
+            }
+        }
+        SCRAP => {
+            solid(mut b, rise(0.0), vec3(0.18, 0.03, 0.02), vec3(0.0, 0.012, 0.006), vec3(-0.03, 0.02, 0.11), coat(0x2a2c2e, 1.0, 0.0))
+        }
+        CASE => {
+            block(mut b, rise(0.24), 0.56, 0.38, 0.13, coat(0x8f9497, 6.0, 0.0))
+            block(mut b, rise(0.24), 0.57, 0.02, 0.135, dark)
+            tube(mut b, vec3(-0.08, 0.47, 0.0), vec3(0.08, 0.47, 0.0), 0.016, 6, dark)
+        }
+        _ => {}
+    }
+}
+
+fn stop_letters(mut b: [f32]) {
+    let c = coat(0xf0f0ea, 4.0, 0.0)
+    // S T O P as plain strokes; +X is the reader's left on this face.
+    for k in 0i32..4i32 {
+        let x = 0.205 - k.to_f32() * 0.137
+        let o = vec3(x, 2.36, -0.052)
+        let w = 0.042
+        let h = 0.085
+        let t = 0.012
+        if k == 1 {
+            bar(mut b, o + rise(h), w, t, c)
+            bar(mut b, o, t, h, c)
+        } else {
+            bar(mut b, o + rise(h), w, t, c)
+            if k != 3 { bar(mut b, o - rise(h), w, t, c) }
+            if k != 2 { bar(mut b, o, w, t, c) }
+            bar(mut b, o + dx(w) + rise(if k == 0 { h * 0.5 } else { 0.0 }), t, if k == 0 { h * 0.5 } else { h }, c)
+            bar(mut b, o - dx(w) + rise(if k == 0 { h * -0.5 } else if k == 3 { h * 0.5 } else { 0.0 }), t, if k == 2 { h } else { h * 0.5 }, c)
+        }
+    }
+}
+
+fn bar(mut b: [f32], o: vec3, w: f32, h: f32, c: vec4) {
+    sheet(mut b, o, dx(-w), rise(h), c)
+}
+
+// Police helicopter, nose toward +Z, skids at the origin.
+fn copter(mut b: [f32]) {
+    let navy = coat(0x101c38, 4.0, 0.0)
+    let white = coat(0xe9ebee, 4.0, 0.0)
+    let dark = coat(0x14171a, 1.0, 0.0)
+    let glass = coat(0x10161a, 5.0, 0.0)
+    oval(mut b, vec3(0.0, 1.55, 0.35), vec3(0.92, 0.92, 1.95), 20, 12, navy)
+    oval(mut b, vec3(0.0, 1.66, 1.02), vec3(0.86, 0.80, 1.36), 20, 12, glass)
+    oval(mut b, vec3(0.0, 1.22, 0.4), vec3(0.935, 0.52, 1.90), 20, 8, white)
+    block(mut b, vec3(0.0, 2.46, -0.1), 0.62, 0.36, 1.7, navy)
+    tube(mut b, vec3(0.0, 2.6, 0.0), vec3(0.0, 3.05, 0.0), 0.07, 8, dark)
+    let mut last = vec3(0.0, 1.85, -1.3)
+    for k in 1i32..7i32 {
+        let p = vec3(0.0, 1.85 + k.to_f32() * 0.05, -1.3 - k.to_f32() * 0.82)
+        tube(mut b, last, p, 0.30 - k.to_f32() * 0.034, 12, if k == 4 { white } else { navy })
+        last = p
+    }
+    solid(mut b, vec3(0.0, 2.75, -6.25), dx(0.05), vec3(0.0, 0.75, -0.32), dz(0.30), navy)
+    solid(mut b, vec3(0.0, 2.12, -5.4), dx(0.95), rise(0.03), dz(0.22), white)
+    dial(mut b, vec3(0.16, 2.2, -6.3), dz(0.72), rise(0.72), 18, coat(0x3a3d40, 1.0, 0.0))
+    for j in 0i32..2i32 {
+        let x = j.to_f32() * 2.0 - 1.0
+        tube(mut b, vec3(x * 0.95, 0.05, -1.3), vec3(x * 0.95, 0.05, 1.9), 0.05, 8, dark)
+        tube(mut b, vec3(x * 0.95, 0.05, 1.9), vec3(x * 0.95, 0.28, 2.3), 0.05, 8, dark)
+        for k in 0i32..2i32 { tube(mut b, vec3(x * 0.95, 0.05, k.to_f32() * 1.7 - 0.6), vec3(x * 0.45, 0.85, k.to_f32() * 1.5 - 0.4), 0.04, 7, dark) }
+        sheet(mut b, vec3(x * 0.955, 1.32, -0.25), dz(0.60 * x), rise(-0.075), coat(0xffffff, 39.0, 0.0))
+    }
+    oval(mut b, vec3(0.0, 0.66, 1.7), vec3(0.22, 0.20, 0.24), 12, 8, dark)
+    oval(mut b, vec3(0.0, 0.60, 1.86), vec3(0.15, 0.14, 0.14), 12, 8, coat(0xffffff, 82.0, 0.0))
+    oval(mut b, vec3(0.0, 2.68, -0.9), vec3(0.08, 0.07, 0.08), 8, 5, coat(0xff1c1c, 85.0, 0.0))
+}
+
+@export("construct")
+pub fn construct(i: i32, mut b: [f32]) {
+    b[0] = 1.0
+    if i < BUS { body(mut b, i, true) }
+    if i == BUS { omnibus(mut b) }
+    if i == CABLE { cable_car(mut b) }
+    if i == WHEEL { wheel(mut b, 0.35, 0.235) }
+    if i == TRUCK_WHEEL { wheel(mut b, 0.35, 0.21) }
+    if i >= COARSE && i < COARSE + BUS { body(mut b, i - COARSE, false) }
+    if i >= LAMP { furnish(mut b, i) }
+}
