@@ -75,7 +75,7 @@ pub fn raise_sea(mut b: [f32]) {
                 let e1 = p + north(d) * (r + 700.0) + rise(hd)
                 let mut n = unit(cross(q1 - q0, e0 - q0))
                 if n.y < 0.0 { n = n * -1.0 }
-                let g = coat(if ring == 0 { 0xa8b69a } else { 0x9ab0b0 }, 95.0, 0.4)
+                let g = coat(if ring == 0 { 0x8f8a5c } else { 0x7f8468 }, 2.0, 0.4)
                 face(mut b, q0, q1, e1, e0, n, g, vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0))
             }
         }
@@ -234,4 +234,82 @@ fn octaves(x: i32, y: i32, cells: i32, seed: i32) -> f32 {
 @export("found")
 pub fn found(mut t: Net, mut s: [Span]) {
     build_net(mut t, mut s)
+}
+
+// Leaf sprays, 1024 by 512: broad leaves on twigs, then cypress needles.
+// Red holds tone, green hue, blue sideways tilt.
+@export("sprout")
+pub fn sprout(mut out: [i32]) {
+    for i in 0i32..524288i32 { out[i] = 0x00804060 }
+    for i in 0i32..26i32 {
+        let a = i.to_f32() * 2.39996
+        let r = 236.0 * (0.4 + 0.6 * rand(i + 3))
+        streak(mut out, 256.0, 256.0, 256.0 + wave(a) * r, 256.0 + cosine(a) * r, 2.6, 0.30, 0.6, 0)
+    }
+    for i in 0i32..620i32 {
+        // Deep leaves first, so bright outer ones cover them.
+        let t = i.to_f32() / 620.0
+        let a = rand(i * 3 + 1) * TAU
+        let r = 226.0 * rand(i * 5 + 2).sqrt()
+        let lobes = 0.80 + 0.2 * wave(a * 5.0 + 1.0)
+        let x = 256.0 + wave(a) * r * lobes
+        let y = 256.0 + cosine(a) * r * lobes
+        let b = a + (rand(i * 7) - 0.5) * 2.4
+        leaf_shape(mut out, x, y, b, 16.0 + 9.0 * rand(i * 11), 0.34 + 0.5 * t + 0.16 * (rand(i * 13) - 0.5), rand(i * 17), rand(i * 19))
+    }
+    for i in 0i32..300i32 {
+        let a = rand(i * 3 + 7001) * TAU
+        let r = 212.0 * rand(i * 5 + 7002).sqrt()
+        let x = 768.0 + wave(a) * r
+        let y = 256.0 + cosine(a) * r
+        let b = a * 0.3 + (rand(i * 7 + 7003) - 0.5) * 2.0
+        let k = 0.26 + 0.55 * i.to_f32() / 300.0
+        for j in 0i32..15i32 {
+            let f = j.to_f32() / 15.0
+            let c = b + (f - 0.5) * 2.2
+            let u = x + wave(b) * f * 24.0
+            let v = y + cosine(b) * f * 24.0
+            streak(mut out, u, v, u + wave(c) * 17.0, v + cosine(c) * 17.0, 2.1, k + 0.2 * rand(i * 31 + j), rand(i * 37 + j), 512)
+        }
+    }
+}
+
+fn dab(mut out: [i32], x: i32, y: i32, left: i32, tone: f32, hue: f32, tilt: f32) {
+    if x >= left + 3 && x < left + 509 && y >= 3 && y < 509 {
+        out[y * 1024 + x] = shade8(tone) | shade8(hue) << 8 | shade8(tilt) << 16 | 255 << 24
+    }
+}
+
+fn streak(mut out: [i32], x0: f32, y0: f32, x1: f32, y1: f32, w: f32, tone: f32, hue: f32, left: i32) {
+    let d = vec2(x1 - x0, y1 - y0)
+    let n = (d.len() * 1.3).trunc_i32() + 1
+    for i in 0i32..n {
+        let p = vec2(x0, y0) + d * (i.to_f32() / n.to_f32())
+        let r = (w * (1.0 - 0.6 * i.to_f32() / n.to_f32())).ceil().trunc_i32()
+        for a in 0i32..r {
+            for b in 0i32..r { dab(mut out, p.x.trunc_i32() + a, p.y.trunc_i32() + b, left, tone * (0.8 + 0.2 * a.to_f32()), hue, 0.5) }
+        }
+    }
+}
+
+fn leaf_shape(mut out: [i32], x: f32, y: f32, a: f32, len: f32, tone: f32, hue: f32, tilt: f32) {
+    let f = vec2(wave(a), cosine(a))
+    let r = vec2(f.y, -f.x)
+    let n = (len + 2.0).trunc_i32()
+    for j in -n..n + 1 {
+        for i in -n..n + 1 {
+            let q = vec2(i.to_f32(), j.to_f32())
+            let v = q.dot(f) / len
+            let u = q.dot(r) / len
+            // Pointed oval, widest a third of the way up
+            let w = 0.42 * max(0.0, 1.0 - v * v) * (1.0 - 0.32 * v)
+            if abs(u) < w {
+                let rib = smooth(0.07, 0.0, abs(u))
+                let vein = smooth(0.75, 1.0, cosine((v * 2.4 + abs(u) * 1.6) * TAU))
+                let fold = if u > 0.0 { 0.10 } else { -0.10 }
+                let rim = smooth(0.0, 0.10, w - abs(u))
+                dab(mut out, x.trunc_i32() + i, y.trunc_i32() + j, 0, clamp((tone + fold + rib * 0.14 + vein * 0.06) * (0.72 + 0.28 * rim), 0.0, 1.0), hue, clamp(tilt * 0.6 + 0.2 + fold * 1.6, 0.0, 1.0))
+            }
+        }
+    }
 }

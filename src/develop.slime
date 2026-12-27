@@ -22,7 +22,7 @@ fn mirror(f0: vec3, rough: f32, nv: f32) -> vec3 {
 }
 
 @gpu(fragment)
-pub fn illuminate(i: Screen, @binding(0, 0) @uniform e: Exposure, @binding(1, 1) noise: texture2d<f32>, @binding(3, 0) dome: texture2d<f32>, @binding(3, 1) depth: texture2d<f32>, @binding(3, 2) base: texture2d<f32>, @binding(3, 3) shape: texture2d<f32>, @binding(3, 4) extra: texture2d<f32>, @binding(3, 5) zbuf: texture2d<f32>, @binding(3, 6) ambient: texture2d<f32>, @binding(3, 7) air: texture2d<f32>, @binding(3, 8) past: texture2d<f32>, @binding(2, 0) edge: sampler) -> @location(0) vec4 {
+pub fn illuminate(i: Screen, @binding(0, 0) @uniform e: Exposure, @binding(1, 1) noise: texture2d<f32>, @binding(3, 0) dome: texture2d<f32>, @binding(3, 1) depth: texture2d<f32>, @binding(3, 2) base: texture2d<f32>, @binding(3, 3) shape: texture2d<f32>, @binding(3, 4) extra: texture2d<f32>, @binding(3, 5) zbuf: texture2d<f32>, @binding(3, 6) ambient: texture2d<f32>, @binding(3, 7) air: texture2d<f32>, @binding(3, 8) past: texture2d<f32>, @binding(3, 12) pool: texture2d<f32>, @binding(2, 0) edge: sampler) -> @location(0) vec4 {
     let d = zbuf.sample_level(edge, i.uv, 0.0).x
     let ray0 = ray(i.uv, e)
     let dir = ray0.normalize()
@@ -81,22 +81,40 @@ pub fn illuminate(i: Screen, @binding(0, 0) @uniform e: Exposure, @binding(1, 1)
     let mut lit = all3(0.0)
     let key = e.glow.xyz * sun
     if leaf {
-        lit += diffuse * key * (sat(nl * 0.6 + 0.4) + 0.75 * pow(sat(-dot(v, l)), 4.0) + 0.18) * 0.31831
+        lit += diffuse * key * (all3(sat(nl * 0.7 + 0.3)) + vec3(0.62, 0.66, 0.24) * pow(sat(-dot(v, l)), 4.0)) * 0.31831
     } else {
         lit += diffuse * key * sat(nl) * 0.31831
     }
     lit += ggx(n, v, l, max(rough, 0.045), f0) * key
-    // Sky light by direction, with one tinted bounce from the street
-    let sky = dome.sample_level(edge, dome_uv(vec3(n.x, n.y * 0.82 + 0.18, n.z).normalize()), 5.4).xyz
-    let zenith = dome.sample_level(edge, vec2(0.3, 0.86), 5.0).xyz
-    let bounce = (zenith * 0.22 + e.glow.xyz * (0.06 * sat(l.y))) * vec3(0.92, 0.88, 0.8) * sat(0.55 - n.y * 0.5)
+    // Sky light by direction. A street sees half its sky; the rest is sun and
+    // sky returned warm by the buildings across the way.
+    let open_sky = soaked(n, pool, edge)
+    let overhead = soaked(vec3(0.0, 1.0, 0.0), pool, edge)
+    let street = smooth(70.0, 0.0, p.y - 6.0) * step(p.z, 940.0) * step(-1240.0, p.x)
+    let warm = (all3(luma(overhead)) * vec3(0.30, 0.28, 0.25) + e.glow.xyz * vec3(0.066, 0.058, 0.047) * sat(l.y * 1.4 + 0.12)) * (0.72 + 0.28 * abs(1.0 - n.y))
+    let sky = mix(open_sky, mix(open_sky, all3(luma(open_sky)), 0.22) * (0.62 + 0.14 * n.y), street) + warm * mix(0.35, 1.0, street)
     let soft = all3(ao) + (all3(1.0) - all3(ao)) * albedo * 0.35 * ao
-    let lamp = if inside { vec3(1.25, 1.08, 0.86) * (0.7 + 0.3 * n.y) } else { sky * (0.62 + 0.38 * n.y) + bounce }
+    let lamp = if inside { vec3(1.25, 1.08, 0.86) * (0.7 + 0.3 * n.y) } else { sky }
     lit += diffuse * lamp * soft
     // Reflections: screen first, sky dome when the ray leaves the picture
     let rd = reflect(-v, n)
     let rr = vec3(rd.x, if water { abs(rd.y) } else { rd.y }, rd.z)
-    let dome_c = if inside { vec3(0.5, 0.44, 0.36) } else { dome.sample_level(edge, dome_uv(rr), sqrt(rough) * 6.0).xyz }
+    let mut dome_c = if inside { vec3(0.5, 0.44, 0.36) } else { mix(dome.sample_level(edge, dome_uv(rr), sqrt(rough) * 5.0).xyz, soaked(rr, pool, edge), smooth(0.4, 0.72, rough)) }
+    if !inside && !water && street > 0.0 {
+        // Blocks across the street stand in the reflection below the skyline.
+        let turn = dome_uv(rr).x * 26.0 + (p.x + p.z) * 0.012
+        let plot = floor(turn)
+        let tall = 0.14 + 0.46 * hash2(vec2(plot, 3.7)) * hash2(vec2(plot * 1.7, floor(p.x / 90.0)))
+        let lift = rr.y / max(0.08, sqrt(max(0.0, 1.0 - rr.y * rr.y)))
+        let blur = 0.02 + rough * 0.7
+        let block = smooth(tall + blur, tall - blur, lift) * smooth(-0.5, -0.02, rr.y) * street
+        let cell = vec2(fract(turn * 3.0), fract(lift * 11.0))
+        let pane = step(0.32, cell.x) * step(cell.x, 0.72) * step(0.3, cell.y) * step(cell.y, 0.8) * smooth(0.3, 0.05, rough)
+        let toward = sat(dot(vec3(-rr.x, 0.0, -rr.z), l) + 0.25)
+        let face_c = mix(vec3(0.40, 0.36, 0.31), vec3(0.30, 0.19, 0.15), step(0.66, hash2(vec2(plot, 9.1)))) * (0.75 + 0.4 * hash2(vec2(plot, 1.3)))
+        let wall = face_c * (overhead * 0.5 + e.glow.xyz * toward * 0.22) * (1.0 - 0.42 * pane) + vec3(0.8, 0.55, 0.28) * pane * e.glow.w * step(0.62, hash2(floor(vec2(turn * 3.0, lift * 11.0))))
+        dome_c = mix(dome_c, wall, block * 0.92)
+    }
     let mut spec = dome_c * mix(1.0, ao, if water { 0.0 } else { 0.8 }) * smooth(-0.35, 0.12, rr.y + if water { 1.0 } else { 0.0 })
     if (rough < 0.34 || water) && dist < 900.0 {
         let step0 = max(0.12, z * 0.018)
@@ -128,12 +146,11 @@ pub fn illuminate(i: Screen, @binding(0, 0) @uniform e: Exposure, @binding(1, 1)
     if coat {
         // Clear lacquer over the base colour
         let f = 0.04 + 0.96 * pow(1.0 - nv, 5.0)
-        let c = if inside { vec3(0.5, 0.44, 0.36) } else { dome.sample_level(edge, dome_uv(rr), 0.8).xyz }
-        lit = lit * (1.0 - f) + mix(c, spec, 0.6) * f * mix(0.45, 1.0, ao) + ggx(n, v, l, 0.06, all3(0.04)) * key
+        lit = lit * (1.0 - f) + spec * f * mix(0.45, 1.0, ao) + ggx(n, v, l, 0.06, all3(0.04)) * key
     }
     if water {
         // Light scattered back through thin wave crests
-        lit += vec3(0.010, 0.052, 0.046) * (luma(sky) + luma(key) * 0.06) * (0.6 + 1.6 * sat(0.5 - n.y * 0.5 + (1.0 - nv) * 0.3))
+        lit += vec3(0.010, 0.052, 0.046) * (luma(open_sky) + luma(key) * 0.06) * (0.6 + 1.6 * sat(0.5 - n.y * 0.5 + (1.0 - nv) * 0.3))
     }
     // Street lamps, headlights, muzzle flashes and fires
     let count = e.ride.w.trunc_i32()
@@ -155,7 +172,7 @@ pub fn illuminate(i: Screen, @binding(0, 0) @uniform e: Exposure, @binding(1, 1)
     }
     lit += albedo * g2.z * if e.glow.w > 0.2 { 1.0 } else { 1.6 }
     let c = lit * fog.w + fog.xyz
-    vec4(min(c, all3(260.0)), 1.0)
+    vec4(clamp(c, all3(0.0), all3(260.0)), 1.0)
 }
 
 // --------------------------------------------------------- smoke and sparks
@@ -289,10 +306,12 @@ pub fn spread(i: Screen, @binding(0, 1) @uniform s: Pass, @binding(3, 9) frame: 
     vec4(c / 16.0, 1.0)
 }
 
+// The Academy reference curve: firm shadows, highlights that lose colour.
 fn film(x: vec3) -> vec3 {
-    // Narkowicz fit, with a slightly longer toe
-    let c = x * 0.92
-    clamp((c * (c * 2.51 + all3(0.03))) / (c * (c * 2.43 + all3(0.59)) + all3(0.14)), all3(0.0), all3(1.0))
+    let c = x * 1.12
+    let a = vec3(dot(c, vec3(0.59719, 0.35458, 0.04823)), dot(c, vec3(0.07600, 0.90834, 0.01566)), dot(c, vec3(0.02840, 0.13383, 0.83777)))
+    let b = (a * (a + all3(0.0245786)) - all3(0.000090537)) / (a * (a * 0.983729 + all3(0.4329510)) + all3(0.238081))
+    clamp(vec3(dot(b, vec3(1.60475, -0.53108, -0.07367)), dot(b, vec3(-0.10208, 1.10813, -0.00605)), dot(b, vec3(-0.00327, -0.07276, 1.07602))), all3(0.0), all3(1.0))
 }
 
 fn droplets(uv: vec2, t: f32, s: f32) -> f32 {
@@ -331,7 +350,7 @@ pub fn print_film(i: Screen, @binding(0, 0) @uniform e: Exposure, @binding(3, 9)
         lum += log2(0.02 + luma(meter.sample_level(edge, q, 0.0).xyz))
     }
     let average = exp2(lum / 9.0)
-    let gain = 0.27 / pow(clamp(average, 0.05, 9.0), 0.74) * mix(1.0, 0.5, e.glow.w)
+    let gain = 0.36 / pow(clamp(average, 0.05, 9.0), 0.74) * mix(1.0, 0.5, e.glow.w)
     c *= gain
     let xy = i.uv - vec2(0.5, 0.5)
     let wide = vec2(xy.x * e.view.x * e.view.w, xy.y)

@@ -13,10 +13,30 @@ fn leaf_card(mut b: [f32], o: vec3, c: vec3, size: f32, seed: i32, ink: vec4, li
     let y = (rise(cosine(t)) + east(a) * wave(t)) * size
     let v = c - o
     let n = unit(vec3(v.x, v.y * 0.8 + lift, v.z))
-    let k = rand(seed + 13) * 3.0
-    let j = rand(seed + 29) * 3.0
-    let s = size * 1.5
-    face(mut b, c - x - y, c + x - y, c + x + y, c - x + y, n, ink, vec2(k, j), vec2(k + s, j), vec2(k + s, j + s), vec2(k, j + s))
+    // One spray fills the card; needles live in the right half of the sheet.
+    let u0 = if ink.w > 123.55 { 0.505 } else { 0.005 }
+    let flip = rand(seed + 13) > 0.5
+    let a0 = if flip { u0 + 0.49 } else { u0 }
+    let a1 = if flip { u0 } else { u0 + 0.49 }
+    face(mut b, c - x - y, c + x - y, c + x + y, c - x + y, n, ink, vec2(a0, 0.01), vec2(a1, 0.01), vec2(a1, 0.99), vec2(a0, 0.99))
+}
+
+// Six-sided tapering trunk with shared smooth normals
+fn stem(mut b: [f32], a: vec3, d: vec3, r0: f32, r1: f32, c: vec4) {
+    let len = (d - a).len()
+    for i in 0i32..6i32 {
+        let t0 = TAU * i.to_f32() / 6.0
+        let t1 = TAU * (i + 1).to_f32() / 6.0
+        let n0 = north(t0)
+        let n1 = north(t1)
+        let u0 = i.to_f32() * 0.5
+        vertex(mut b, a + n0 * r0, n0, c, u0, 0.0)
+        vertex(mut b, a + n1 * r0, n1, c, u0 + 0.5, 0.0)
+        vertex(mut b, d + n1 * r1, n1, c, u0 + 0.5, len)
+        vertex(mut b, d + n1 * r1, n1, c, u0 + 0.5, len)
+        vertex(mut b, d + n0 * r1, n0, c, u0, len)
+        vertex(mut b, a + n0 * r0, n0, c, u0, 0.0)
+    }
 }
 
 fn tree(mut b: [f32], p: vec3, h: f32, kind: i32, seed: i32, detail: bool) {
@@ -25,29 +45,29 @@ fn tree(mut b: [f32], p: vec3, h: f32, kind: i32, seed: i32, detail: bool) {
         return
     }
     let bark = coat(match kind { 2 => 0xa39882, 1 => 0x6b5a48, 3 => 0x5b4433, _ => 0x6f6252 }, 124.0, rand(seed))
-    let leaf = coat(match kind { 1 => 0x3d5230, 2 => 0x6d7c55, 3 => 0x3a4f33, 5 => 0x55703a, _ => if seed % 3 == 0 { 0x5e7a34 } else if seed % 3 == 1 { 0x4d6c34 } else { 0x74823d } }, 123.0, rand(seed + 5))
+    let leaf = coat(match kind { 1 => 0x3d5230, 2 => 0x6d7c55, 3 => 0x3a4f33, 5 => 0x55703a, _ => if seed % 3 == 0 { 0x54683a } else if seed % 3 == 1 { 0x475c38 } else { 0x616b3c } }, 123.0, if kind == CYPRESS || kind == PINE { 0.8 } else { 0.2 })
     let r = match kind { 1 => vec3(0.46, 0.17, 0.46), 2 => vec3(0.24, 0.32, 0.24), 3 => vec3(0.22, 0.42, 0.22), 5 => vec3(0.7, 0.5, 0.7), _ => vec3(0.36, 0.31, 0.36) } * h
     let core = p + rise(match kind { 1 => 0.78, 2 => 0.68, 3 => 0.57, 5 => 0.42, _ => 0.66 } * h)
     if !detail && kind != SHRUB {
         let bend = north(rand(seed + 3) * TAU) * (h * if kind == CYPRESS { 0.09 } else { 0.03 })
         let mid = p + rise(h * 0.34) + bend
-        rod(mut b, p - rise(0.3), mid, 0.028 * h + 0.05, bark)
-        rod(mut b, mid, core, 0.018 * h + 0.03, bark)
+        stem(mut b, p - rise(0.3), mid, 0.03 * h + 0.05, 0.021 * h + 0.03, bark)
+        stem(mut b, mid, core, 0.021 * h + 0.03, 0.01 * h, bark)
         for i in 0i32..3i32 {
             let a = rand(seed + i * 7) * TAU
             rod(mut b, mid, core + north(a) * (r.x * 0.6) + rise(r.y * 0.2), 0.012 * h, bark)
         }
     }
-    let count = if detail { if kind == SHRUB { 5i32 } else { 22i32 } } else { if kind == SHRUB { 4i32 } else { 11i32 } }
+    let count = if detail { if kind == SHRUB { 7i32 } else { 38i32 } } else { if kind == SHRUB { 4i32 } else { 15i32 } }
     for i in 0i32..count {
         let k = seed * 31 + i * 7 + if detail { 401 } else { 0 }
         let a = i.to_f32() * 2.39996 + rand(seed) * 6.0
         let t = 1.0 - 1.72 * (i.to_f32() + 0.5) / count.to_f32()
         let q = max(1.0 - t * t, 0.02).sqrt()
-        let f = if detail { 0.72 + 0.32 * rand(k + 3) } else { 0.56 + 0.22 * rand(k + 3) }
+        let f = if detail { 0.74 + 0.36 * rand(k + 3) } else { 0.54 + 0.26 * rand(k + 3) }
         let taper = if kind == PINE { clamp(0.75 - t * 0.62, 0.15, 1.3) } else { 1.0 }
         let c = core + vec3(wave(a) * q * r.x * taper, t * r.y, cosine(a) * q * r.z * taper) * f
-        let size = (r.x + r.y) * if detail { 0.21 + 0.1 * rand(k + 9) } else { 0.40 + 0.13 * rand(k + 9) }
+        let size = (r.x + r.y) * if detail { 0.15 + 0.09 * rand(k + 9) } else { 0.35 + 0.12 * rand(k + 9) }
         let shade = 0.62 + 0.38 * smooth(-0.9, 0.7, t)
         leaf_card(mut b, core - rise(r.y * 0.3), c, size, k, vec4(leaf.xyz * shade, leaf.w), 0.35 * r.y)
     }
@@ -58,8 +78,8 @@ fn palm(mut b: [f32], p: vec3, h: f32, seed: i32, detail: bool) {
     if !detail {
         let bark = coat(0x8a7560, 124.0, rand(seed))
         let mid = (p + crown) * 0.5 + north(rand(seed + 1) * TAU) * 0.12
-        rod(mut b, p - rise(0.2), mid, 0.27, bark)
-        rod(mut b, mid, crown, 0.22, bark)
+        stem(mut b, p - rise(0.2), mid, 0.36, 0.25, bark)
+        stem(mut b, mid, crown, 0.25, 0.21, bark)
         lathe(mut b, crown - rise(1.5), [vec2(0.22, 0.0), vec2(0.52, 0.9), vec2(0.4, 1.5), vec2(0.0, 1.8)], 8, coat(0x8d6f45, 124.0, 0.6))
     }
     let count = if detail { 26i32 } else { 11i32 }

@@ -20,6 +20,7 @@ pre{margin:0;display:grid;place-items:center;text-align:center;white-space:pre-w
 <script id="occlude" type="text/plain">@@build/occlude.frag@@</script>
 <script id="surface" type="text/plain">@@build/surface.frag@@</script>
 <script id="heavens" type="text/plain">@@build/heavens.frag@@</script>
+<script id="soak" type="text/plain">@@build/soak.frag@@</script>
 <script id="veil" type="text/plain">@@build/veil.frag@@</script>
 <script id="illuminate" type="text/plain">@@build/illuminate.frag@@</script>
 <script id="haze" type="text/plain">@@build/haze.frag@@</script>
@@ -68,7 +69,7 @@ async function boot(){
 
  // Programs. Samplers are keyed by their Slime group and slot.
  const recipes={fixed:['fixed','surface'],flock:['flock','surface'],cast_fixed:['cast_fixed','occlude'],cast_flock:['cast_flock','occlude'],haze:['drift','haze']};
- for(const n of ['heavens','veil','illuminate','settle','gather','spread','print_film'])recipes[n]=['cover',n];
+ for(const n of ['heavens','soak','veil','illuminate','settle','gather','spread','print_film'])recipes[n]=['cover',n];
  const progs={},stages={};
  for(const [name,pair] of Object.entries(recipes)){
   const p=gl.createProgram();
@@ -120,14 +121,16 @@ async function boot(){
  const near=f=>[0,f,gl.NEAREST],soft=f=>[0,f,gl.LINEAR];
  const film=target([near(BYTE),near(HALF),near(HALF)],true),mist=target([near(HALF),soft(HALF)]),scene=target([soft(HALF)]);
  const past=[target([soft(HALF)]),target([soft(HALF)])],glow=[0,1,2,3,4].map(()=>target([soft(HALF)])),meter=target([soft(HALF)]);
- const dome=target([soft(HALF)]),shade=target([],true),SHADE=x.capacity(7);
- shade.size(SHADE,SHADE);dome.size(256,128);meter.size(8,8);
+ const dome=target([soft(HALF)]),pool=target([soft(HALF)]),shade=target([],true),SHADE=x.capacity(7);
+ shade.size(SHADE,SHADE);dome.size(640,320);pool.size(48,24);gl.bindTexture(gl.TEXTURE_2D,pool.tex[0]);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);meter.size(8,8);
  gl.bindTexture(gl.TEXTURE_2D,dome.tex[0]);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);mips();if(aniso)gl.texParameterf(gl.TEXTURE_2D,aniso.TEXTURE_MAX_ANISOTROPY_EXT,1);
 
  // Pictures: noise from Slime, sign atlas drawn by Slime, photographs
  const ctxOf=c=>c.getContext('2d');
  {const n=slot(65536);x.weave(n[2]);T['1_1']=texture(gl.LINEAR,gl.REPEAT);
-  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(x.memory.buffer,n[0],262144));mips()}
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(x.memory.buffer,n[0],262144));mips();
+  const l=slot(524288);x.sprout(l[2]);T['1_13']=texture(gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1024,512,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(x.memory.buffer,l[0],2097152));mips()}
  const chart=document.createElement('canvas');
  // Immediate-mode Canvas commands: UI, map and texture sheets.
  function paint(ctx,scale){
@@ -292,7 +295,7 @@ async function boot(){
   glow.forEach((g,i)=>g.size(Math.max(2,w>>i+1),Math.max(2,h>>i+1)));
   gl.bindBuffer(gl.UNIFORM_BUFFER,ubo);gl.bufferSubData(gl.UNIFORM_BUFFER,0,u);
   gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);
-  if(turn%3===0){into(dome);full('heavens');gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,dome.tex[0]);gl.generateMipmap(gl.TEXTURE_2D)}
+  if(turn%4===0){into(dome);full('heavens');gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,dome.tex[0]);gl.generateMipmap(gl.TEXTURE_2D);T['3_0']=dome.tex[0];into(pool);full('soak')}
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
   let cast=false,mode=0;
   for(let i=1;i<list[0];i+=5){
@@ -317,7 +320,7 @@ async function boot(){
   }
   gl.disable(gl.POLYGON_OFFSET_FILL);gl.disable(gl.DEPTH_TEST);
   const now=past[turn&1],before=past[1-(turn&1)];
-  Object.assign(T,{'3_0':dome.tex[0],'3_1':shade.depth,'3_2':film.tex[0],'3_3':film.tex[1],'3_4':film.tex[2],'3_5':film.depth,'3_6':mist.tex[0],'3_7':mist.tex[1],'3_8':before.tex[0],'3_9':scene.tex[0],'3_10':glow[0].tex[0],'3_11':meter.tex[0]});
+  Object.assign(T,{'3_0':dome.tex[0],'3_1':shade.depth,'3_2':film.tex[0],'3_3':film.tex[1],'3_4':film.tex[2],'3_5':film.depth,'3_6':mist.tex[0],'3_7':mist.tex[1],'3_8':before.tex[0],'3_9':scene.tex[0],'3_10':glow[0].tex[0],'3_11':meter.tex[0],'3_12':pool.tex[0]});
   into(mist);full('veil');
   into(scene);full('illuminate');
   const puff=view(puffs),n=(puff[0]-1)/12;

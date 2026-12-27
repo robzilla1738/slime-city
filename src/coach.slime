@@ -1,0 +1,762 @@
+// Vehicle bodies. One smooth surface is swept along the car and split into
+// paint, glass and trim, then lamps, seams and running gear are fitted.
+const COUPE: i32 = 0
+const SEDAN: i32 = 1
+const SUV: i32 = 2
+const VAN: i32 = 3
+const PICKUP: i32 = 4
+const TAXI: i32 = 5
+const POLICE: i32 = 6
+const HATCH: i32 = 7
+const MUSCLE: i32 = 8
+const BUS: i32 = 9
+const CABLE: i32 = 10
+const KINDS: i32 = 11
+
+@copy
+struct Basis {
+    o: vec3,
+    r: vec3,
+    u: vec3,
+    f: vec3,
+}
+
+fn local(t: Basis, x: f32, y: f32, z: f32) -> vec3 {
+    t.o + t.r * x + t.u * y + t.f * z
+}
+
+fn part(mut b: [f32], t: Basis, x: f32, y: f32, z: f32, w: f32, h: f32, l: f32, c: vec4) {
+    solid(mut b, local(t, x, y, z), t.r * (0.5 * w), t.u * (0.5 * h), t.f * (0.5 * l), c)
+}
+
+fn origin() -> Basis {
+    Basis { o: rise(0.0), r: dx(1.0), u: rise(1.0), f: dz(1.0) }
+}
+
+@copy
+struct Shape {
+    long: f32,
+    half: f32,
+    high: f32,
+    sill: f32,
+    belt: f32,
+    // Heights of the nose, cowl and tail
+    nose: f32,
+    hood: f32,
+    tail: f32,
+    // Where the screen, roof and back glass begin and end
+    cowl: f32,
+    brow: f32,
+    back: f32,
+    deck: f32,
+    // Axles and tyres
+    front: f32,
+    rear: f32,
+    tyre: f32,
+    roof: f32,
+}
+
+fn shape_of(k: i32) -> Shape {
+    match k {
+        1 => Shape { long: 4.78, half: 0.925, high: 1.45, sill: 0.20, belt: 0.93, nose: 0.70, hood: 0.96, tail: 1.02, cowl: 0.92, brow: 0.12, back: -0.98, deck: -1.72, front: 1.42, rear: -1.40, tyre: 0.335, roof: 0.60 },
+        5 => Shape { long: 4.78, half: 0.925, high: 1.45, sill: 0.20, belt: 0.93, nose: 0.70, hood: 0.96, tail: 1.02, cowl: 0.92, brow: 0.12, back: -0.98, deck: -1.72, front: 1.42, rear: -1.40, tyre: 0.335, roof: 0.60 },
+        2 => Shape { long: 4.74, half: 0.965, high: 1.72, sill: 0.27, belt: 1.09, nose: 0.88, hood: 1.12, tail: 1.18, cowl: 0.98, brow: 0.28, back: -1.86, deck: -2.26, front: 1.42, rear: -1.41, tyre: 0.375, roof: 0.66 },
+        6 => Shape { long: 5.02, half: 0.995, high: 1.76, sill: 0.27, belt: 1.10, nose: 0.90, hood: 1.13, tail: 1.18, cowl: 1.02, brow: 0.30, back: -1.96, deck: -2.40, front: 1.52, rear: -1.48, tyre: 0.385, roof: 0.68 },
+        3 => Shape { long: 5.72, half: 1.0, high: 2.46, sill: 0.28, belt: 1.24, nose: 0.96, hood: 1.24, tail: 1.30, cowl: 2.06, brow: 1.22, back: -2.76, deck: -2.82, front: 1.86, rear: -1.62, tyre: 0.36, roof: 0.88 },
+        4 => Shape { long: 5.78, half: 1.0, high: 1.86, sill: 0.36, belt: 1.18, nose: 1.02, hood: 1.24, tail: 1.17, cowl: 1.08, brow: 0.40, back: -0.86, deck: -1.10, front: 1.86, rear: -1.72, tyre: 0.41, roof: 0.68 },
+        7 => Shape { long: 4.12, half: 0.885, high: 1.49, sill: 0.20, belt: 0.95, nose: 0.74, hood: 0.99, tail: 1.03, cowl: 0.92, brow: 0.20, back: -1.42, deck: -1.92, front: 1.27, rear: -1.29, tyre: 0.32, roof: 0.60 },
+        8 => Shape { long: 4.86, half: 0.96, high: 1.36, sill: 0.20, belt: 0.92, nose: 0.76, hood: 0.96, tail: 1.02, cowl: 0.56, brow: -0.14, back: -0.94, deck: -1.94, front: 1.46, rear: -1.36, tyre: 0.35, roof: 0.57 },
+        9 => Shape { long: 12.0, half: 1.27, high: 3.1, sill: 0.3, belt: 1.1, nose: 3.0, hood: 3.0, tail: 3.0, cowl: 5.9, brow: 5.8, back: -5.8, deck: -5.9, front: 3.4, rear: -3.1, tyre: 0.48, roof: 1.1 },
+        10 => Shape { long: 8.4, half: 1.22, high: 3.35, sill: 0.3, belt: 1.1, nose: 1.0, hood: 1.0, tail: 1.0, cowl: 2.4, brow: 2.3, back: -2.3, deck: -2.4, front: 2.4, rear: -2.4, tyre: 0.3, roof: 1.0 },
+        _ => Shape { long: 4.52, half: 0.955, high: 1.29, sill: 0.16, belt: 0.86, nose: 0.64, hood: 0.86, tail: 0.98, cowl: 0.86, brow: -0.02, back: -0.62, deck: -1.74, front: 1.36, rear: -1.32, tyre: 0.35, roof: 0.56 },
+    }
+}
+
+fn top_line(s: Shape, z: f32) -> f32 {
+    let end = s.long * 0.5
+    if z > s.cowl {
+        let t = (z - s.cowl) / (end - s.cowl)
+        return s.hood - (s.hood - s.nose) * (t * 0.42 + 0.58 * t * t * t)
+    }
+    if z > s.brow {
+        // Screen: slight curve into the roof
+        let t = (z - s.brow) / (s.cowl - s.brow)
+        return s.high - 0.02 - (s.high - 0.02 - s.hood) * (t * 0.72 + 0.28 * t * t)
+    }
+    if z > s.back {
+        let t = (z - s.back) / (s.brow - s.back)
+        return s.high - 0.02 + 0.045 * (1.0 - (2.0 * t - 1.0) * (2.0 * t - 1.0))
+    }
+    if z > s.deck {
+        let t = (s.back - z) / (s.back - s.deck)
+        return s.high - 0.02 - (s.high - 0.02 - s.tail) * (t * 0.78 + 0.22 * t * t)
+    }
+    let t = (s.deck - z) / max(0.05, s.deck + end)
+    s.tail - 0.055 * t * t
+}
+
+// Wheel opening above the sill.
+fn arch_line(s: Shape, z: f32) -> f32 {
+    let r = s.tyre + 0.06
+    let d = min(abs(z - s.front), abs(z - s.rear))
+    if d >= r { return s.sill }
+    max(s.sill, s.tyre + (r * r - d * d).sqrt())
+}
+
+fn belt_line(s: Shape, z: f32) -> f32 {
+    min(s.belt + 0.05 * smooth(s.cowl + 0.6, s.deck, z), top_line(s, z) - 0.05)
+}
+
+// Half width of the sheet metal at a height: tucked at the sill, widest at
+// the crease, leaning in to the glass, with lips around the wheels.
+fn flank(s: Shape, y: f32, z: f32) -> f32 {
+    let tip = abs(z) / (s.long * 0.5)
+    let k = max(0.0, (tip - 0.55) / 0.45)
+    let w = s.half * (1.0 - 0.115 * k * k * k)
+    let mid = s.sill + (s.belt - s.sill) * 0.66
+    let v = if y < mid { (mid - y) / (mid - s.sill) } else { (y - mid) / (s.belt - mid) }
+    let mut x = w * if y < mid { 1.0 - 0.018 * v - 0.062 * v * v * v } else { 1.0 - 0.062 * v * v }
+    // A pressed line runs just under the handles.
+    let fold = s.sill + (s.belt - s.sill) * 0.74
+    x += 0.011 * smooth(-0.10, 0.0, y - fold) * smooth(0.045, 0.0, y - fold)
+    x -= 0.013 * smooth(0.16, 0.0, abs(y - s.sill - (s.belt - s.sill) * 0.30)) * smooth(s.front - 0.45, s.front - 0.75, z) * smooth(s.rear + 0.45, s.rear + 0.75, z)
+    let r = s.tyre + 0.06
+    let u = min(abs(z - s.front), abs(z - s.rear))
+    let d = (u * u + (y - s.tyre) * (y - s.tyre)).sqrt()
+    x + 0.026 * smooth(r + 0.17, r + 0.01, d)
+}
+
+const ROWS: i32 = 12
+const BELT: i32 = 7
+
+// Point on the right-hand half of the body. Rows climb from the sill (0)
+// to the belt (7), then the top surface runs in to the spine (12).
+fn skin_at(s: Shape, z: f32, row: i32) -> vec3 {
+    let end = s.long * 0.5
+    let lip = smooth(end - 0.42, end, abs(z))
+    let side = if z > 0.0 { 1.0 } else { -1.0 }
+    let top = top_line(s, z)
+    let belt = belt_line(s, z)
+    let cabin = z < s.cowl && z > s.deck
+    let edge = flank(s, belt, z)
+    let mut x = 0.0
+    let mut y = 0.0
+    if row <= BELT {
+        let f = match row { 0 => 0.0, 1 => 0.05, 2 => 0.24, 3 => 0.44, 4 => 0.64, 5 => 0.74, 6 => 0.90, _ => 1.0 }
+        y = max(s.sill + (belt - s.sill) * f, arch_line(s, z))
+        x = flank(s, y, z) - if row == 0 { 0.03 } else { 0.0 }
+    } else {
+        let f = match row { 8 => 1.0, 9 => 0.80, 10 => 0.52, 11 => 0.26, _ => 0.0 }
+        if cabin {
+            let up = (top - belt) / max(0.1, s.high - s.belt)
+            let rail = edge + (s.roof - edge) * up
+            x = rail * f
+            y = top - (0.055 * up + 0.01) * f * f * f
+        } else {
+            x = edge * (0.93 * f)
+            y = top + 0.012 - 0.045 * f * f * f
+        }
+    }
+    // Bumpers are rounded in plan and lean back at top and bottom.
+    let u = x / edge
+    let bow = if z > 0.0 { 0.17 } else { 0.11 }
+    let h = clamp((y - s.sill) / (s.belt - s.sill), 0.0, 1.0)
+    let lean = 0.10 * max(0.0, 0.32 - h) + if z > 0.0 { 0.13 } else { 0.05 } * max(0.0, h - 0.5)
+    vec3(x, y, z + side * lip * (bow * (1.0 - u * u * u * u) - lean))
+}
+
+fn skin_normal(s: Shape, z: f32, row: i32) -> vec3 {
+    let e = 0.03
+    let end = s.long * 0.5
+    let p = skin_at(s, z, row)
+    if row < BELT {
+        let gy = (flank(s, p.y + 0.02, z) - flank(s, p.y - 0.02, z)) / 0.04
+        let gz = (flank(s, p.y, min(end, z + e)) - flank(s, p.y, max(-end, z - e))) / (min(end, z + e) - max(-end, z - e))
+        return unit(vec3(1.0, -gy, -gz * 1.0))
+    }
+    let a = skin_at(s, min(end, z + e), row) - skin_at(s, max(-end, z - e), row)
+    let d = if row == BELT || row == BELT + 1 { skin_at(s, z, BELT + 1) - skin_at(s, z, BELT) } else { skin_at(s, z, min(ROWS, row + 1)) - skin_at(s, z, row - 1) }
+    let mut n = unit(cross(d, a))
+    if n.y < 0.0 { n = n * -1.0 }
+    if row == ROWS { n = unit(vec3(0.0, n.y, n.z)) }
+    n
+}
+
+// Walk around the bumper: q metres from the centre, past the corner and
+// along the wing; v is a fractional row.
+fn wrap(s: Shape, side: f32, q: f32, v: f32) -> vec3 {
+    let end = s.long * 0.5 * side
+    let i = clamp(v, 0.0, 6.99).trunc_i32()
+    let f = clamp(v, 0.0, 7.0) - i.to_f32()
+    let c = mixv(skin_at(s, end, i), skin_at(s, end, i + 1), f)
+    let a = abs(q)
+    let sign = if q < 0.0 { -1.0 } else { 1.0 }
+    if a <= c.x {
+        let u = a / c.x
+        let bow = if side > 0.0 { 0.17 } else { 0.11 }
+        // The upper lip follows the bonnet's crown.
+        let crown = 0.03 * smooth(5.0, 7.0, v) * (1.0 - u * u)
+        return vec3(q, c.y + crown, c.z + side * bow * (1.0 - u * u * u * u))
+    }
+    let z = end - side * (a - c.x)
+    let g = mixv(skin_at(s, z, i), skin_at(s, z, i + 1), f)
+    vec3(sign * g.x, c.y, g.z)
+}
+
+// A trim piece laid on the bumper skin, its edges pulled in at one end.
+fn patch(mut b: [f32], s: Shape, side: f32, q0: f32, q1: f32, v0: f32, v1: f32, w0: f32, w1: f32, off: f32, m: i32, n: i32, c: vec4) {
+    let e = 0.02
+    for i in 0i32..m {
+        for j in 0i32..n {
+            let mut p = [vec3(0.0, 0.0, 0.0); 4]
+            let mut d = [vec3(0.0, 0.0, 0.0); 4]
+            let mut t = [vec2(0.0, 0.0); 4]
+            for k in 0i32..4i32 {
+                let a = (i + if k == 1 || k == 2 { 1 } else { 0 }).to_f32() / m.to_f32()
+                let g = (j + if k > 1 { 1 } else { 0 }).to_f32() / n.to_f32()
+                let q = q0 + (q1 - q0) * a
+                let lo = v0 + (w0 - v0) * a
+                let hi = v1 + (w1 - v1) * a
+                let v = lo + (hi - lo) * g
+                let o = wrap(s, side, q, v)
+                let mut h = cross(wrap(s, side, q, v + 0.1) - wrap(s, side, q, v - 0.1), wrap(s, side, q + e, v) - wrap(s, side, q - e, v))
+                h = unit(h)
+                if h.dot(vec3(o.x * 0.4, 0.0, side)) < 0.0 { h = h * -1.0 }
+                p[k] = o + h * off
+                d[k] = h
+                t[k] = vec2(a, g)
+            }
+            vertex(mut b, p[0], d[0], c, t[0].x, t[0].y)
+            vertex(mut b, p[1], d[1], c, t[1].x, t[1].y)
+            vertex(mut b, p[2], d[2], c, t[2].x, t[2].y)
+            vertex(mut b, p[2], d[2], c, t[2].x, t[2].y)
+            vertex(mut b, p[3], d[3], c, t[3].x, t[3].y)
+            vertex(mut b, p[0], d[0], c, t[0].x, t[0].y)
+        }
+    }
+}
+
+fn body(mut b: [f32], k: i32, fine: bool) {
+    let s = shape_of(k)
+    let end = s.long * 0.5
+    let paint = coat(0xffffff, 81.0, 0.0)
+    let glass = coat(0x10161a, 5.0, 0.0)
+    let black = coat(0x17181a, 1.0, 0.0)
+    let gloss = coat(0x0c0d0f, 4.0, 0.0)
+    let chrome = coat(0xe0e2e4, 6.0, 0.0)
+    // Stations: an even spread plus every edge that must stay sharp
+    let mut at = [0.0; 72]
+    let mut n = 0i32
+    let even = if fine { 22i32 } else { 5i32 }
+    for i in 0i32..even + 1 {
+        at[n] = -end + s.long * i.to_f32() / even.to_f32()
+        n += 1
+    }
+    let r = s.tyre + 0.06
+    let keys = [s.cowl, s.brow, s.back, s.deck, end - 0.06, 0.06 - end, end - 0.14, 0.14 - end, end - 0.26, 0.26 - end]
+    for i in 0i32..10i32 {
+        if keys[i] > -end && keys[i] < end && (fine || i < 6) {
+            at[n] = keys[i]
+            n += 1
+        }
+    }
+    let round = if fine { 12i32 } else { 5i32 }
+    for w in 0i32..2i32 {
+        for i in 0i32..round + 1 {
+            let c = if w == 0 { s.front } else { s.rear }
+            at[n] = c - r * cosine(PI * i.to_f32() / round.to_f32())
+            n += 1
+        }
+    }
+    for i in 1i32..n {
+        let mut j = i
+        while j > 0 && at[j] < at[j - 1] {
+            let v = at[j]
+            at[j] = at[j - 1]
+            at[j - 1] = v
+            j -= 1
+        }
+    }
+    let pillar = if k == VAN { s.brow - 0.9 } else { (s.brow + s.back) * 0.5 + 0.10 }
+    let tail_glass = k != VAN
+    for i in 0i32..n - 1 {
+        let z0 = at[i]
+        let z1 = at[i + 1]
+        if z1 - z0 < 0.004 { continue }
+        let m = (z0 + z1) * 0.5
+        for row in 0i32..ROWS {
+            let mut c = paint
+            if row == 0 { c = black }
+            if row == BELT && m < s.cowl - 0.22 * (s.cowl - s.brow) && m > s.deck + 0.30 * (s.back - s.deck) {
+                c = glass
+                if k == VAN && m < pillar { c = paint }
+                if k != VAN && k != SUV && k != POLICE && k != HATCH && m < s.back + 0.02 { c = paint }
+            }
+            if row > BELT && m < s.cowl && m > s.brow { c = glass }
+            if row > BELT && m < s.back && m > s.deck && tail_glass { c = glass }
+            if k == PICKUP && row > BELT + 1 && m < s.deck { c = black }
+            if k == MUSCLE && row > BELT + 2 && m > s.cowl { c = gloss }
+            if (k == SUV || k == HATCH) && row > BELT && m < s.brow && m > s.back { c = gloss }
+            for j in 0i32..2i32 {
+                let x = j.to_f32() * -2.0 + 1.0
+                let f = vec3(x, 1.0, 1.0)
+                let p0 = skin_at(s, z0, row) * f
+                let p1 = skin_at(s, z1, row) * f
+                let p2 = skin_at(s, z1, row + 1) * f
+                let p3 = skin_at(s, z0, row + 1) * f
+                let turn = row == BELT - 1
+                let n0 = skin_normal(s, z0, row) * f
+                let n1 = skin_normal(s, z1, row) * f
+                let n2 = if turn { n1 } else { skin_normal(s, z1, row + 1) * f }
+                let n3 = if turn { n0 } else { skin_normal(s, z0, row + 1) * f }
+                vertex(mut b, p0, n0, c, p0.z, p0.y)
+                vertex(mut b, p1, n1, c, p1.z, p1.y)
+                vertex(mut b, p2, n2, c, p2.z, p2.y)
+                vertex(mut b, p2, n2, c, p2.z, p2.y)
+                vertex(mut b, p3, n3, c, p3.z, p3.y)
+                vertex(mut b, p0, n0, c, p0.z, p0.y)
+            }
+        }
+    }
+    // Bumper skins close both ends.
+    let across = if fine { 14i32 } else { 4i32 }
+    for j in 0i32..2i32 {
+        let side = 1.0 - 2.0 * j.to_f32()
+        let w = skin_at(s, end * side, 4).x
+        for i in 0i32..BELT {
+            patch_full(mut b, s, side, w, i, across, if i == 0 { black } else { paint })
+        }
+    }
+    let o = origin()
+    let low = min(s.nose, s.tail) - 0.10
+    part(mut b, o, 0.0, (s.sill + low) * 0.5, 0.0, s.half * 1.42, low - s.sill, s.long - 0.5, coat(0x090909, 1.0, 0.0))
+    if !fine {
+        patch(mut b, s, 1.0, s.half * 0.52, s.half * 1.0, 4.4, 5.8, 4.8, 5.9, 0.008, 3, 1, coat(0xeef3f8, 82.0, 0.0))
+        patch(mut b, s, 1.0, s.half * -0.52, s.half * -1.0, 4.4, 5.8, 4.8, 5.9, 0.008, 3, 1, coat(0xeef3f8, 82.0, 0.0))
+        patch(mut b, s, -1.0, s.half * 0.5, s.half * 0.98, 4.6, 6.0, 4.6, 6.0, 0.008, 3, 1, coat(0xb30d12, 83.0, 0.0))
+        patch(mut b, s, -1.0, s.half * -0.5, s.half * -0.98, 4.6, 6.0, 4.6, 6.0, 0.008, 3, 1, coat(0xb30d12, 83.0, 0.0))
+        if k == TAXI { roof_sign(mut b, s) }
+        if k == POLICE { light_bar(mut b, s) }
+        return
+    }
+    seams(mut b, s, k, pillar)
+    lamps_front(mut b, s, k)
+    lamps_rear(mut b, s, k)
+    for j in 0i32..2i32 {
+        let x = j.to_f32() * 2.0 - 1.0
+        // Mirror on its stalk
+        let z = s.cowl - 0.26 * (s.cowl - s.brow) - 0.02
+        let g = skin_at(s, z, BELT)
+        rod(mut b, vec3(x * (g.x - 0.05), g.y + 0.02, z), vec3(x * (g.x + 0.09), g.y + 0.055, z + 0.02), 0.022, black)
+        oval(mut b, vec3(x * (g.x + 0.145), g.y + 0.09, z + 0.02), vec3(0.105, 0.068, 0.082), 12, 8, if k == PICKUP || k == VAN { black } else { paint })
+        sheet(mut b, vec3(x * (g.x + 0.145), g.y + 0.09, z - 0.063), dx(0.074), rise(0.044), chrome)
+    }
+    // Wipers rest at the foot of the screen
+    for j in 0i32..2i32 {
+        let x = j.to_f32() * 0.60 - 0.52
+        let z = s.cowl - 0.10 * (s.cowl - s.brow)
+        rod(mut b, vec3(x, top_line(s, s.cowl - 0.03) + 0.018, s.cowl - 0.03), vec3(x + 0.50, top_line(s, z) + 0.022, z), 0.007, black)
+    }
+    if k == TAXI { roof_sign(mut b, s) }
+    if k == POLICE { light_bar(mut b, s) }
+    if k == PICKUP { load_bed(mut b, s) }
+    if k == SUV || k == POLICE {
+        for j in 0i32..2i32 {
+            let x = (j.to_f32() * 2.0 - 1.0) * s.roof * 0.90
+            rod(mut b, vec3(x, s.high + 0.03, s.brow - 0.2), vec3(x, s.high + 0.03, s.back + 0.1), 0.016, if k == SUV { chrome } else { black })
+        }
+    }
+    if k == MUSCLE || k == COUPE {
+        if k == MUSCLE { part(mut b, o, 0.0, s.hood + 0.02, s.cowl + 0.62, 0.46, 0.07, 0.66, gloss) }
+        let y = s.tail + 0.085
+        solid(mut b, vec3(0.0, y, -end + 0.16), dx(s.half * 0.80), rise(0.012), vec3(0.0, 0.02, 0.12), if k == COUPE { gloss } else { paint })
+        for j in 0i32..2i32 { part(mut b, o, (j.to_f32() * 2.0 - 1.0) * s.half * 0.62, y - 0.045, -end + 0.20, 0.025, 0.09, 0.12, gloss) }
+    }
+}
+
+// One horizontal strip of bumper, meeting both wings edge to edge.
+fn patch_full(mut b: [f32], s: Shape, side: f32, w: f32, i: i32, across: i32, c: vec4) {
+    let e = 0.02
+    for a in 0i32..across {
+        let mut p = [vec3(0.0, 0.0, 0.0); 4]
+        let mut d = [vec3(0.0, 0.0, 0.0); 4]
+        for k in 0i32..4i32 {
+            let t = (a + if k == 1 || k == 2 { 1 } else { 0 }).to_f32() / across.to_f32() * 2.0 - 1.0
+            let v = (i + if k > 1 { 1 } else { 0 }).to_f32()
+            // Bunch columns at the corners, where the skin bends most.
+            let u = t * (1.4 - 0.4 * t * t)
+            let q = u * skin_at(s, s.long * 0.5 * side, i + if k > 1 { 1 } else { 0 }).x * 0.99999
+            let o = wrap(s, side, q, v)
+            let mut h = unit(cross(wrap(s, side, q, v + 0.3) - wrap(s, side, q, v - 0.3), wrap(s, side, q * 0.99 + e, v) - wrap(s, side, q * 0.99 - e, v)))
+            if h.z * side < 0.0 { h = h * -1.0 }
+            p[k] = o
+            d[k] = unit(h + dx(u * u * u * u * u * 0.7))
+        }
+        vertex(mut b, p[0], d[0], c, p[0].x, p[0].y)
+        vertex(mut b, p[1], d[1], c, p[1].x, p[1].y)
+        vertex(mut b, p[2], d[2], c, p[2].x, p[2].y)
+        vertex(mut b, p[2], d[2], c, p[2].x, p[2].y)
+        vertex(mut b, p[3], d[3], c, p[3].x, p[3].y)
+        vertex(mut b, p[0], d[0], c, p[0].x, p[0].y)
+    }
+}
+
+// Panel gaps, handles and mouldings follow the skin a hair outside it.
+fn seams(mut b: [f32], s: Shape, k: i32, pillar: f32) {
+    let dark = coat(0x030303, 1.0, 0.0)
+    let gloss = coat(0x0c0d0f, 4.0, 0.0)
+    let bright = if k == SEDAN || k == SUV { coat(0xd8dadd, 6.0, 0.0) } else { gloss }
+    let front = min(s.cowl - 0.02, s.front - s.tyre - 0.10)
+    let lines = [front, pillar - 0.02, max(s.rear + s.tyre + 0.12, s.back + 0.04)]
+    let count = if k == MUSCLE || k == VAN || k == COUPE { 2i32 } else { 3i32 }
+    for j in 0i32..2i32 {
+        let x = j.to_f32() * -2.0 + 1.0
+        let f = vec3(x, 1.0, 1.0)
+        for i in 0i32..count {
+            let z = lines[i]
+            for row in 1i32..BELT {
+                let p = skin_at(s, z, row) * f + dx(x * 0.0025)
+                let q = skin_at(s, z, row + 1) * f + dx(x * 0.0025)
+                panel(mut b, p - dz(0.0035), p + dz(0.0035), q + dz(0.0035), q - dz(0.0035), dx(x), dark)
+            }
+            // Pillars between the side windows
+            if i > 0 {
+                let p = skin_at(s, z, BELT) * f + dx(x * 0.004)
+                let q = skin_at(s, z, BELT + 1) * f + dx(x * 0.004)
+                panel(mut b, p - dz(0.045), p + dz(0.045), q + dz(0.04), q - dz(0.04), unit(vec3(x, 0.35, 0.0)), gloss)
+                let y = s.sill + (s.belt - s.sill) * 0.80
+                let h = flank(s, y, z + 0.13)
+                solid(mut b, vec3(x * (h + 0.022), y, z + 0.14), dx(0.010), rise(0.012), dz(0.082), if bright.w > 5.0 { bright } else { coat(0xffffff, 81.0, 0.0) })
+            }
+        }
+        // Moulding under the glass and a dark rail above it
+        for i in 0i32..14i32 {
+            let z0 = s.deck + 0.25
+            let step_z = (s.cowl - s.deck - 0.45) / 14.0
+            let a = z0 + step_z * i.to_f32()
+            let d = a + step_z
+            let p = skin_at(s, a, BELT) * f + vec3(x * 0.005, 0.0, 0.0)
+            let q = skin_at(s, d, BELT) * f + vec3(x * 0.005, 0.0, 0.0)
+            panel(mut b, p - rise(0.009), q - rise(0.009), q + rise(0.008), p + rise(0.008), dx(x), bright)
+        }
+        // Sill plate
+        let z0 = s.rear + s.tyre + 0.08
+        let z1 = s.front - s.tyre - 0.08
+        for i in 0i32..4i32 {
+            let a = z0 + (z1 - z0) * i.to_f32() / 4.0
+            let d = z0 + (z1 - z0) * (i + 1).to_f32() / 4.0
+            let p = vec3(x * (flank(s, s.sill + 0.02, a) + 0.006), s.sill + 0.02, a)
+            let q = vec3(x * (flank(s, s.sill + 0.02, d) + 0.006), s.sill + 0.02, d)
+            panel(mut b, p - rise(0.05), q - rise(0.05), q + rise(0.045), p + rise(0.045), dx(x), gloss)
+        }
+        // Inside of each wheel opening
+        for w in 0i32..2i32 {
+            let c = if w == 0 { s.front } else { s.rear }
+            let r = s.tyre + 0.06
+            for i in 0i32..12i32 {
+                let a0 = PI * i.to_f32() / 12.0
+                let a1 = PI * (i + 1).to_f32() / 12.0
+                let z0 = c + cosine(a0) * r
+                let z1 = c + cosine(a1) * r
+                let y0 = max(s.sill, s.tyre + wave(a0) * r)
+                let y1 = max(s.sill, s.tyre + wave(a1) * r)
+                let e0 = x * (flank(s, y0, z0) + 0.001)
+                let e1 = x * (flank(s, y1, z1) + 0.001)
+                quad(mut b, vec3(e0, y0, z0), vec3(e1, y1, z1), vec3(e1 - x * 0.28, y1, z1), vec3(e0 - x * 0.28, y0, z0), coat(0x070707, 1.0, 0.0))
+                if k == SUV || k == PICKUP || k == POLICE || k == VAN {
+                    // Moulded arch trim
+                    let g0 = r + 0.055
+                    let q0 = vec3(0.0, max(s.sill, s.tyre + wave(a0) * g0), c + cosine(a0) * g0)
+                    let q1 = vec3(0.0, max(s.sill, s.tyre + wave(a1) * g0), c + cosine(a1) * g0)
+                    panel(mut b, vec3(e0 + x * 0.005, y0, z0), vec3(e1 + x * 0.005, y1, z1), vec3(x * (flank(s, q1.y, q1.z) + 0.006), q1.y, q1.z), vec3(x * (flank(s, q0.y, q0.z) + 0.006), q0.y, q0.z), dx(x), coat(0x17181a, 1.0, 0.0))
+                }
+            }
+        }
+    }
+    // Bonnet and boot shut lines across the car
+    for i in 0i32..2i32 {
+        let z = if i == 0 { s.long * 0.5 - 0.20 } else { -s.long * 0.5 + 0.10 }
+        if i == 1 && (k == SUV || k == HATCH || k == VAN || k == POLICE || k == PICKUP) { continue }
+        for j in 0i32..2i32 {
+            let f = vec3(j.to_f32() * 2.0 - 1.0, 1.0, 1.0)
+            for row in BELT + 1..ROWS {
+                let p = skin_at(s, z, row) * f + rise(0.003)
+                let q = skin_at(s, z, row + 1) * f + rise(0.003)
+                panel(mut b, p - dz(0.004), p + dz(0.004), q + dz(0.004), q - dz(0.004), rise(1.0), dark)
+            }
+        }
+    }
+    for j in 0i32..2i32 {
+        let f = vec3(j.to_f32() * 2.0 - 1.0, 1.0, 1.0)
+        for i in 0i32..8i32 {
+            let a = s.cowl + 0.02 + (s.long * 0.5 - 0.22 - s.cowl) * i.to_f32() / 8.0
+            let d = s.cowl + 0.02 + (s.long * 0.5 - 0.22 - s.cowl) * (i + 1).to_f32() / 8.0
+            let p = skin_at(s, a, BELT + 1) * f + rise(0.003)
+            let q = skin_at(s, d, BELT + 1) * f + rise(0.003)
+            panel(mut b, p - dx(0.004), p + dx(0.004), q + dx(0.004), q - dx(0.004), rise(1.0), dark)
+        }
+    }
+}
+
+fn plate(mut b: [f32], c: vec3, side: f32) {
+    // White plate, blue numerals
+    solid(mut b, c, dx(0.155), rise(0.078), dz(0.006), coat(0xe9e9e2, 1.0, 0.4))
+    for i in 0i32..7i32 {
+        let x = (i.to_f32() - 3.0) * 0.038
+        solid(mut b, c + vec3(x, -0.005, side * 0.007), dx(0.011 + 0.002 * (i % 3).to_f32()), rise(0.030), dz(0.001), coat(0x1d3168, 1.0, 0.4))
+    }
+    solid(mut b, c + vec3(0.0, 0.052, side * 0.007), dx(0.07), rise(0.009), dz(0.001), coat(0xa22b2b, 1.0, 0.4))
+}
+
+fn lamps_front(mut b: [f32], s: Shape, k: i32) {
+    let black = coat(0x0b0c0d, 4.0, 0.0)
+    let satin = coat(0x141517, 1.0, 0.0)
+    let chrome = coat(0xd8dadd, 6.0, 0.0)
+    let lens = coat(0xeef3f8, 82.0, 0.0)
+    let h = s.half
+    let big = k == PICKUP || k == SUV || k == POLICE || k == VAN
+    // Grille: one dark opening crossed by slats
+    let g = if k == MUSCLE { h * 0.60 } else if k == PICKUP { h * 0.56 } else if k == COUPE { h * 0.40 } else { h * 0.44 }
+    let g0 = if k == COUPE { 2.2 } else if big { 2.9 } else { 3.3 }
+    let g1 = if k == COUPE { 3.2 } else { 5.7 }
+    patch(mut b, s, 1.0, -g, g, g0, g1, g0, g1, 0.006, 10, 2, satin)
+    let slats = if k == PICKUP { 3i32 } else if k == COUPE { 2i32 } else { 5i32 }
+    for i in 0i32..slats {
+        let v = g0 + (g1 - g0) * (i.to_f32() + 0.5) / slats.to_f32()
+        patch(mut b, s, 1.0, -g * 0.97, g * 0.97, v - 0.07, v + 0.07, v - 0.07, v + 0.07, 0.020, 10, 1, if k == SEDAN || k == PICKUP || k == TAXI { chrome } else { black })
+    }
+    // Bright surround
+    if k != COUPE && k != MUSCLE && k != POLICE {
+        patch(mut b, s, 1.0, -g * 1.03, g * 1.03, g1, g1 + 0.16, g1, g1 + 0.16, 0.015, 10, 1, chrome)
+    }
+    let nose = wrap(s, 1.0, 0.0, (g0 + g1) * 0.5 + 0.6)
+    oval(mut b, nose + dz(0.016), vec3(0.058, 0.046, 0.012), 14, 4, chrome)
+    // Lower intake and its corners
+    patch(mut b, s, 1.0, h * -0.66, h * 0.66, 1.1, 2.1, 1.1, 2.1, 0.005, 10, 1, satin)
+    for i in 0i32..3i32 { patch(mut b, s, 1.0, h * -0.65, h * 0.65, 1.25 + i.to_f32() * 0.3, 1.32 + i.to_f32() * 0.3, 1.25 + i.to_f32() * 0.3, 1.32 + i.to_f32() * 0.3, 0.012, 10, 1, black) }
+    plate(mut b, wrap(s, 1.0, 0.0, 2.55) + dz(0.022), 1.0)
+    for j in 0i32..2i32 {
+        let x = j.to_f32() * 2.0 - 1.0
+        // Headlamp unit wraps on to the wing
+        let q0 = h * if k == MUSCLE { 0.64 } else { 0.53 }
+        let q1 = h * if big { 0.99 } else { 1.10 }
+        let lo = if big { 4.1 } else { 4.5 }
+        patch(mut b, s, 1.0, x * (q0 - 0.015), x * (q1 + 0.015), lo - 0.12, 6.02, lo + 0.36, 6.22, 0.004, 8, 2, black)
+        patch(mut b, s, 1.0, x * q0, x * q1, lo, 5.88, lo + 0.5, 6.10, 0.010, 8, 3, lens)
+        // Fog lamp in a dark pocket, amber marker on the corner
+        patch(mut b, s, 1.0, x * h * 0.72, x * h * 0.98, 1.3, 2.5, 1.5, 2.9, 0.005, 5, 1, satin)
+        patch(mut b, s, 1.0, x * h * 0.78, x * h * 0.88, 1.7, 2.1, 1.7, 2.1, 0.012, 2, 1, lens)
+        patch(mut b, s, 1.0, x * (h * 0.89 + 0.24), x * (h * 0.89 + 0.34), 3.4, 3.75, 3.4, 3.75, 0.006, 1, 1, coat(0xff9a2a, 84.0, 0.0))
+    }
+}
+
+fn lamps_rear(mut b: [f32], s: Shape, k: i32) {
+    let satin = coat(0x141517, 1.0, 0.0)
+    let black = coat(0x0b0c0d, 4.0, 0.0)
+    let red = coat(0xb30d12, 83.0, 0.0)
+    let h = s.half
+    let tall = k == SUV || k == POLICE || k == HATCH || k == PICKUP || k == VAN
+    let o = origin()
+    let z = -s.long * 0.5 - 0.11
+    for j in 0i32..2i32 {
+        let x = j.to_f32() * 2.0 - 1.0
+        let q0 = h * if k == PICKUP || k == VAN { 0.76 } else if tall { 0.60 } else { 0.46 }
+        let q1 = h * if k == PICKUP || k == VAN { 0.95 } else { 1.08 }
+        let lo = if k == PICKUP || k == VAN { 3.4 } else if tall { 4.3 } else { 4.9 }
+        patch(mut b, s, -1.0, x * (q0 - 0.012), x * (q1 + 0.012), lo - 0.1, 6.35, lo + 0.15, 6.35, 0.004, 7, 1, black)
+        patch(mut b, s, -1.0, x * q0, x * q1, lo, 6.2, lo + 0.3, 6.2, 0.010, 7, 2, red)
+        patch(mut b, s, -1.0, x * (q0 + 0.03), x * (q0 + 0.15), lo + 0.15, lo + 0.6, lo + 0.15, lo + 0.6, 0.014, 2, 1, coat(0xe8e8e8, 4.0, 0.0))
+        patch(mut b, s, -1.0, x * h * 0.66, x * h * 0.92, 1.9, 2.2, 1.9, 2.2, 0.008, 2, 1, coat(0x7c0a0d, 4.0, 0.0))
+        if k != VAN && k != PICKUP {
+            for i in 0i32..8i32 {
+                let a = TAU * i.to_f32() / 8.0
+                let d = TAU * (i + 1).to_f32() / 8.0
+                let c = vec3(x * h * 0.56, s.sill + 0.05, z)
+                let u = vec3(cosine(a) * 0.055, wave(a) * 0.032, 0.0)
+                let v = vec3(cosine(d) * 0.055, wave(d) * 0.032, 0.0)
+                quad(mut b, c + u, c + v, c + v + dz(0.25), c + u + dz(0.25), coat(0xc9cbcd, 6.0, 0.0))
+                three(mut b, c + dz(0.05), c + u * 0.95 + dz(0.05), c + v * 0.95 + dz(0.05), dz(-1.0), coat(0x050505, 1.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0), vec2(0.0, 0.0))
+            }
+        }
+    }
+    if k == SEDAN || k == TAXI || k == MUSCLE || k == COUPE { patch(mut b, s, -1.0, h * -0.48, h * 0.48, 5.55, 5.95, 5.55, 5.95, 0.008, 8, 1, red) }
+    // Diffuser, plate recess and plate
+    patch(mut b, s, -1.0, h * -0.80, h * 0.80, 0.2, 1.7, 0.2, 1.7, 0.006, 10, 1, satin)
+    let v = if k == PICKUP || k == VAN { 2.4 } else { 3.9 }
+    patch(mut b, s, -1.0, -0.24, 0.24, v - 0.8, v + 0.8, v - 0.8, v + 0.8, 0.004, 3, 1, satin)
+    plate(mut b, wrap(s, -1.0, 0.0, v) - dz(0.018), -1.0)
+    if k != VAN && k != PICKUP {
+        oval(mut b, wrap(s, -1.0, 0.0, 5.3) - dz(0.01), vec3(0.055, 0.042, 0.010), 14, 4, coat(0xd8dadd, 6.0, 0.0))
+    }
+    if k == PICKUP {
+        part(mut b, o, 0.0, s.sill + 0.16, z - 0.02, h * 1.86, 0.17, 0.10, coat(0xd8dadd, 6.0, 0.0))
+        part(mut b, o, 0.0, s.tail - 0.10, z + 0.07, 0.24, 0.07, 0.03, black)
+    }
+    if k == VAN {
+        part(mut b, o, 0.0, 1.38, -s.long * 0.5 - 0.105, 0.010, 1.7, 0.01, coat(0x030303, 1.0, 0.0))
+    }
+}
+
+fn roof_sign(mut b: [f32], s: Shape) {
+    let o = origin()
+    let y = s.high + 0.03
+    part(mut b, o, 0.0, y + 0.02, -0.34, 0.74, 0.05, 0.24, coat(0x141414, 1.0, 0.0))
+    part(mut b, o, 0.0, y + 0.13, -0.34, 0.66, 0.17, 0.19, coat(0xffd357, 87.0, 0.0))
+    for j in 0i32..2i32 {
+        let x = j.to_f32() * 2.0 - 1.0
+        sheet(mut b, vec3(0.0, y + 0.13, -0.34 + x * 0.0975), dx(-x * 0.31), rise(-0.075), coat(0xffffff, 38.0, 0.0))
+        // Checks along the doors
+        for i in 0i32..28i32 {
+            for r in 0i32..2i32 {
+                if (i + r) % 2 == 0 {
+                    let z = 0.92 - i.to_f32() * 0.065
+                    let y0 = 0.60 + r.to_f32() * 0.065
+                    let g0 = flank(s, y0, z) + 0.003
+                    let g1 = flank(s, y0 + 0.065, z) + 0.003
+                    panel(mut b, vec3(x * g0, y0, z), vec3(x * g0, y0, z - 0.065), vec3(x * g1, y0 + 0.065, z - 0.065), vec3(x * g1, y0 + 0.065, z), dx(x), coat(0x111111, 1.0, 0.0))
+                }
+            }
+        }
+    }
+}
+
+fn light_bar(mut b: [f32], s: Shape) {
+    let o = origin()
+    let y = s.high + 0.07
+    part(mut b, o, 0.0, y, -0.28, 1.22, 0.05, 0.26, coat(0x141518, 1.0, 0.0))
+    for i in 0i32..6i32 {
+        let x = (i.to_f32() - 2.5) * 0.198
+        part(mut b, o, x, y + 0.055, -0.28, 0.18, 0.065, 0.24, coat(if i < 3 { 0xff1c1c } else { 0x2456ff }, if i < 3 { 85.0 } else { 86.0 }, 0.0))
+    }
+    // White doors with the department's lettering, push bar
+    let back = s.rear + s.tyre + 0.14
+    let wide = s.front - s.tyre - 0.12 - back
+    for j in 0i32..2i32 {
+        let x = j.to_f32() * 2.0 - 1.0
+        let f = vec3(x, 1.0, 1.0)
+        for i in 0i32..10i32 {
+            let z0 = back + wide * i.to_f32() / 10.0
+            let z1 = back + wide * (i + 1).to_f32() / 10.0
+            for row in 1i32..6i32 {
+                let e = dx(x * 0.0015)
+                let c = coat(0xf0f1f2, 4.0, 0.0)
+                let n = skin_normal(s, (z0 + z1) * 0.5, row) * f
+                let p = skin_at(s, z0, row) * f + e
+                let q = skin_at(s, z1, row) * f + e
+                let g = skin_at(s, z1, row + 1) * f + e
+                let h = skin_at(s, z0, row + 1) * f + e
+                let u = skin_normal(s, (z0 + z1) * 0.5, row + 1) * f
+                vertex(mut b, p, n, c, 0.0, 0.0)
+                vertex(mut b, q, n, c, 0.0, 0.0)
+                vertex(mut b, g, u, c, 0.0, 0.0)
+                vertex(mut b, g, u, c, 0.0, 0.0)
+                vertex(mut b, h, u, c, 0.0, 0.0)
+                vertex(mut b, p, n, c, 0.0, 0.0)
+            }
+        }
+        let g = flank(s, 0.80, 0.2) + 0.012
+        sheet(mut b, vec3(x * g, 0.80, 0.02), dz(0.62 * x), rise(-0.0775), coat(0xffffff, 39.0, 0.0))
+    }
+    let z = s.long * 0.5 + 0.22
+    for j in 0i32..2i32 { rod(mut b, vec3(j.to_f32() * 0.7 - 0.35, 0.36, z), vec3(j.to_f32() * 0.7 - 0.35, 0.94, z), 0.032, coat(0x111214, 1.0, 0.0)) }
+    for j in 0i32..3i32 { rod(mut b, vec3(-0.50, 0.42 + j.to_f32() * 0.22, z), vec3(0.50, 0.42 + j.to_f32() * 0.22, z), 0.026, coat(0x111214, 1.0, 0.0)) }
+}
+
+fn load_bed(mut b: [f32], s: Shape) {
+    let end = -s.long * 0.5
+    let o = origin()
+    let mid = (s.deck + end) * 0.5
+    let len = s.deck - end
+    for i in 0i32..9i32 { part(mut b, o, (i.to_f32() - 4.0) * 0.17, s.tail + 0.018, mid - 0.02, 0.05, 0.02, len - 0.2, coat(0x222428, 1.0, 0.0)) }
+    for j in 0i32..2i32 {
+        let x = j.to_f32() * 2.0 - 1.0
+        part(mut b, o, x * s.half * 0.84, s.tail + 0.06, mid, 0.09, 0.16, len - 0.06, coat(0xffffff, 81.0, 0.0))
+        part(mut b, o, x * s.half * 0.84, s.tail + 0.145, mid, 0.10, 0.02, len - 0.04, coat(0x111214, 1.0, 0.0))
+    }
+    part(mut b, o, 0.0, s.tail + 0.05, end + 0.04, s.half * 1.72, 0.17, 0.07, coat(0xffffff, 81.0, 0.0))
+}
+
+// Tyre and five-spoke rim. The spin axis is X; both faces are finished.
+fn wheel(mut b: [f32], r: f32, w: f32) {
+    let rubber = coat(0x131314, 89.0, 0.0)
+    let rim = coat(0xc9ccd0, 89.0, 0.4)
+    let ring = [vec2(r * 0.66, w * 0.46), vec2(r * 0.86, w * 0.52), vec2(r * 0.965, w * 0.46), vec2(r, w * 0.34)]
+    for i in 0i32..22i32 {
+        let a = TAU * i.to_f32() / 22.0
+        let d = TAU * (i + 1).to_f32() / 22.0
+        let u = vec3(0.0, cosine(a), wave(a))
+        let v = vec3(0.0, cosine(d), wave(d))
+        let t = vec2(-2.0, 0.0)
+        face(mut b, dx(-w * 0.34) + u * r, dx(w * 0.34) + u * r, dx(w * 0.34) + v * r, dx(-w * 0.34) + v * r, unit(u + v), rubber, t, t, t, t)
+        for j in 0i32..2i32 {
+            let s = j.to_f32() * 2.0 - 1.0
+            for k in 0i32..3i32 {
+                let p = ring[k]
+                let q = ring[k + 1]
+                let n = unit(dx(s) + (u + v) * (0.12 + 0.5 * k.to_f32() * 0.5))
+                face(mut b, dx(s * p.y) + u * p.x, dx(s * p.y) + v * p.x, dx(s * q.y) + v * q.x, dx(s * q.y) + u * q.x, n, rubber, t, t, t, t)
+            }
+            three(mut b, dx(s * w * 0.30), dx(s * w * 0.44) + u * (r * 0.68), dx(s * w * 0.44) + v * (r * 0.68), dx(s), rim, vec2(0.0, 0.0), vec2(wave(a), cosine(a)), vec2(wave(d), cosine(d)))
+        }
+    }
+}
+
+// Low-floor city bus: glazed walls, doors, destination blind, Muni stripe.
+fn omnibus(mut b: [f32]) {
+    let o = origin()
+    let s = shape_of(BUS)
+    let red = coat(0xb01c2e, 4.0, 0.0)
+    let pale = coat(0xe3e4e2, 4.0, 0.0)
+    let dark = coat(0x14171a, 5.0, 0.0)
+    let black = coat(0x131416, 1.0, 0.0)
+    part(mut b, o, 0.0, 0.74, 0.0, 2.5, 0.86, 11.9, pale)
+    part(mut b, o, 0.0, 2.98, 0.0, 2.44, 0.18, 11.76, pale)
+    part(mut b, o, 0.0, 2.02, 0.0, 2.46, 1.72, 11.84, dark)
+    part(mut b, o, 0.0, 0.32, 0.0, 2.44, 0.16, 11.7, black)
+    part(mut b, o, 0.0, 3.22, -2.6, 1.9, 0.34, 3.1, pale)
+    part(mut b, o, 0.0, 3.16, 2.6, 1.6, 0.22, 2.0, pale)
+    for j in 0i32..2i32 {
+        let x = j.to_f32() * 2.0 - 1.0
+        part(mut b, o, x * 1.256, 1.02, 0.0, 0.01, 0.20, 11.86, red)
+        part(mut b, o, x * 1.25, 2.84, 0.0, 0.02, 0.18, 11.86, red)
+        for i in 0i32..8i32 { part(mut b, o, x * 1.24, 2.0, i.to_f32() * 1.46 - 5.2, 0.03, 1.62, 0.07, black) }
+        for w in 0i32..2i32 {
+            let c = if w == 0 { s.front } else { s.rear }
+            for i in 0i32..12i32 {
+                let a0 = PI * i.to_f32() / 12.0
+                let a1 = PI * (i + 1).to_f32() / 12.0
+                three(mut b, vec3(x * 1.262, 0.48, c), vec3(x * 1.262, 0.48 + wave(a0) * 0.6, c + cosine(a0) * 0.6), vec3(x * 1.262, 0.48 + wave(a1) * 0.6, c + cosine(a1) * 0.6), dx(x), coat(0x0a0a0a, 1.0, 0.0), vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0))
+            }
+        }
+        part(mut b, o, x * 0.86, 0.78, 5.96, 0.36, 0.20, 0.06, coat(0xeef3f8, 82.0, 0.0))
+        part(mut b, o, x * 1.02, 1.0, -5.96, 0.20, 0.46, 0.06, coat(0xb30d12, 83.0, 0.0))
+        rod(mut b, vec3(x * 1.2, 2.5, 5.9), vec3(x * 1.52, 2.42, 6.15), 0.025, black)
+        part(mut b, o, x * 1.54, 2.2, 6.15, 0.17, 0.42, 0.09, black)
+    }
+    for i in 0i32..2i32 {
+        let z = if i == 0 { 4.75 } else { -0.4 }
+        part(mut b, o, -1.262, 1.45, z, 0.02, 2.25, 1.2, dark)
+        part(mut b, o, -1.274, 1.45, z, 0.02, 2.25, 0.05, coat(0xc8cbcc, 1.0, 0.0))
+        part(mut b, o, -1.274, 1.45, z + 0.6, 0.02, 2.25, 0.05, coat(0xc8cbcc, 1.0, 0.0))
+        part(mut b, o, -1.274, 1.45, z - 0.6, 0.02, 2.25, 0.05, coat(0xc8cbcc, 1.0, 0.0))
+    }
+    part(mut b, o, 0.0, 2.82, 5.94, 1.9, 0.3, 0.05, coat(0x0a0a0a, 1.0, 0.0))
+    for i in 0i32..11i32 { part(mut b, o, i.to_f32() * 0.15 - 0.75, 2.82, 5.975, 0.10, 0.17, 0.01, coat(0xffa21f, 88.0, 0.0)) }
+    part(mut b, o, 0.0, 1.95, 5.945, 2.3, 1.36, 0.03, dark)
+    part(mut b, o, 0.0, 0.44, 5.98, 2.4, 0.26, 0.14, black)
+    part(mut b, o, 0.0, 1.9, -5.945, 1.8, 0.9, 0.03, dark)
+    // Bicycle rack
+    for i in 0i32..3i32 { rod(mut b, vec3(-0.8, 0.62 + i.to_f32() * 0.16, 6.22), vec3(0.8, 0.62 + i.to_f32() * 0.16, 6.22), 0.02, coat(0x2a2c2f, 1.0, 0.0)) }
+}
+
+// Paint worn by the city's traffic: mostly white, black, grey and silver.
+fn livery(k: i32, seed: i32) -> vec3 {
+    if k == TAXI { return vec3(0.93, 0.62, 0.05) }
+    if k == POLICE { return vec3(0.045, 0.05, 0.06) }
+    if k == VAN { return if rand(seed) < 0.7 { vec3(0.86, 0.86, 0.85) } else { vec3(0.30, 0.36, 0.42) } }
+    let c = match (rand(seed) * 16.0).trunc_i32() {
+        0 => 0xf1f1ee, 1 => 0xf1f1ee, 2 => 0xe8e9e8, 3 => 0x17181b, 4 => 0x17181b, 5 => 0x202226, 6 => 0x6f747a,
+        7 => 0x8b9095, 8 => 0xb9bdc1, 9 => 0xb9bdc1, 10 => 0x474c52, 11 => 0x1f3f78, 12 => 0x8e1420, 13 => 0x27485a, 14 => 0x6d1f22, _ => 0x4a5a48,
+    }
+    rgb(c)
+}

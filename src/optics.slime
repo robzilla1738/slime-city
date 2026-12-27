@@ -165,7 +165,7 @@ fn scatter(dir: vec3, sun: vec3) -> vec3 {
         let r = vec3(0.0058, 0.01356, 0.0331) * k.x
         let m = all3(0.0042) * k.y
         // The last term stands in for higher scattering orders.
-        sum += view * light * (r * phase_r + m * phase_m + (r + m) * 0.052) * step
+        sum += view * (light * (r * phase_r + m * phase_m + (r + m) * 0.03) + pow(light, all3(0.28)) * (r + m * 0.3) * 0.026) * step
     }
     sum
 }
@@ -188,7 +188,7 @@ fn billow(p: vec2, t: f32, noise: texture2d<f32>, edge: sampler) -> f32 {
     let a = noise.sample_level(edge, p * 0.061 + w, 0.0)
     let b = noise.sample_level(edge, p * 0.233 + w * 2.6, 0.0)
     let c = noise.sample_level(edge, p * 0.93 + w * 5.0, 0.0)
-    a.x * 0.56 + b.x * 0.27 + (1.0 - b.y) * 0.1 + c.x * 0.1
+    a.x * 0.60 + b.x * 0.25 + c.x * 0.10 + (1.0 - b.y) * 0.06
 }
 
 // Two decks: broken cumulus and high cirrus. Returns light and coverage.
@@ -198,18 +198,20 @@ fn clouds(d: vec3, e: Exposure, noise: texture2d<f32>, edge: sampler, base: vec3
     let k = 1.0 / (d.y + 0.075)
     let p = d.xz * k + e.eye.xz * 0.00008
     let raw = billow(p, e.eye.w, noise, edge)
-    let thick = smooth(0.74 - cover * 0.5, 0.94 - cover * 0.34, raw)
+    let thick = smooth(0.62 - cover * 0.42, 0.92 - cover * 0.34, raw)
     let toward = e.sun.xz * (0.09 / max(0.18, abs(e.sun.y) + 0.16))
-    let ahead = smooth(0.74 - cover * 0.5, 0.98 - cover * 0.34, billow(p + toward, e.eye.w, noise, edge))
+    let ahead = smooth(0.62 - cover * 0.42, 0.98 - cover * 0.34, billow(p + toward, e.eye.w, noise, edge))
     let mu = sat(dot(d, e.key.xyz))
     let silver = pow(mu, 9.0) * (1.0 - thick * 0.72) * 1.9 + pow(mu, 90.0) * (1.0 - thick) * 5.0
     let lit = exp(-ahead * (1.5 + cover * 2.4)) * (0.72 + silver)
     let ambient = base * 0.62 + all3(luma(base)) * 0.42
-    let shade = e.glow.xyz * lit * 0.125 + ambient * (1.0 - 0.34 * thick * cover)
+    // Cloud tops see the sun through less air than the street does.
+    let sunlit = pow(e.glow.xyz * 0.0645 + all3(0.0001), all3(0.62)) * 15.5
+    let shade = sunlit * lit * 0.125 + ambient * (1.0 - 0.34 * thick * cover)
     let wisps = noise.sample_level(edge, vec2(p.x * 0.05 + p.y * 0.014, p.y * 0.21) + vec2(e.eye.w * 0.00016, 0.0), 0.0).x
     let cirrus = smooth(0.52, 0.86, wisps) * 0.36 * (1.0 - cover * 0.6)
     let fade = smooth(0.012, 0.13, d.y)
-    let veil = e.glow.xyz * (0.07 + pow(mu, 8.0) * 0.14) + ambient * 0.8
+    let veil = sunlit * (0.07 + pow(mu, 8.0) * 0.14) + ambient * 0.8
     let a = (thick + cirrus * (1.0 - thick)) * fade
     vec4(mix(veil, shade, thick / max(0.001, thick + cirrus * (1.0 - thick))), a)
 }
@@ -232,6 +234,29 @@ pub fn heavens(i: Screen, @binding(0, 0) @uniform e: Exposure, @binding(1, 1) no
         c = mix(c, bounce, smooth(0.0, -0.16, d.y))
     }
     vec4(c, 1.0)
+}
+
+// Cosine-weighted light arriving at each facing, free of the seam and pole
+// that a blurred panorama would leave on level ground.
+@gpu(fragment)
+pub fn soak(i: Screen, @binding(3, 0) dome: texture2d<f32>, @binding(2, 0) edge: sampler) -> @location(0) vec4 {
+    let n = dome_dir(i.uv)
+    let a = if abs(n.y) > 0.9 { vec3(1.0, 0.0, 0.0) } else { vec3(0.0, 1.0, 0.0) }
+    let t = cross(a, n).normalize()
+    let b = cross(n, t)
+    let mut sum = all3(0.0)
+    for k in 0i32..80i32 {
+        let u = (k.to_f32() + 0.5) / 80.0
+        let r = sqrt(u)
+        let f = k.to_f32() * 2.3999632
+        let d = t * (r * cos(f)) + b * (r * sin(f)) + n * sqrt(1.0 - u)
+        sum += min(dome.sample_level(edge, dome_uv(d), 3.0).xyz, all3(12.0))
+    }
+    vec4(sum / 80.0, 1.0)
+}
+
+fn soaked(n: vec3, pool: texture2d<f32>, edge: sampler) -> vec3 {
+    pool.sample_level(edge, dome_uv(n), 0.0).xyz
 }
 
 // ------------------------------------------------------------------- shadows
@@ -289,7 +314,7 @@ fn marine(p: vec3, e: Exposure, noise: texture2d<f32>, edge: sampler) -> f32 {
     let top = 16.0 + 74.0 * n * (0.35 + west)
     let bank = smooth(top + 16.0, top - 22.0, p.y) * smooth(0.34, 0.68, n + (west + strait) * 0.24 + e.mood.y * 0.21 - 0.12)
     let haze = exp(-max(0.0, p.y) * 0.011)
-    0.00026 * haze + e.mood.y * (0.0026 * haze + 0.0142 * bank * (0.22 + west + strait))
+    0.00034 * haze + e.mood.y * (0.0026 * haze + 0.0142 * bank * (0.22 + west + strait))
 }
 
 @gpu(fragment)
@@ -349,5 +374,5 @@ pub fn veil(i: Screen, @binding(0, 0) @uniform e: Exposure, @binding(1, 1) noise
         trans *= cut
         last = s
     }
-    Veil { ao: vec4(ao, 0.0, 0.0, z), fog: vec4(light, trans) }
+    Veil { ao: vec4(ao, 0.0, 0.0, min(z, 30000.0)), fog: vec4(light, trans) }
 }

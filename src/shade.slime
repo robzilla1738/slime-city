@@ -98,7 +98,7 @@ fn thrown(p: vec3, st: vec2, m: f32, k: i32, e: Exposure) -> Cut {
 @gpu(vertex)
 pub fn cast_fixed(@location(0) p: vec3, @location(1) st: vec2, @location(2) n: vec4, @location(3) ink: vec4, @binding(0, 0) @uniform e: Exposure, @binding(0, 1) @uniform s: Pass) -> Cut {
     let m = n.w * 127.0
-    thrown(p, st + vec2(ink.w * 3.7, ink.w) * if m > 122.5 && m < 123.5 { 2.38095 } else { 0.0 }, m, s.a.x.trunc_i32(), e)
+    thrown(p, st, m, s.a.x.trunc_i32(), e)
 }
 
 @gpu(vertex)
@@ -106,14 +106,14 @@ pub fn cast_flock(@location(0) p: vec3, @location(1) st: vec2, @location(2) n: v
     let f = cross(r.xyz, u.xyz)
     let m = n.w * 127.0
     let w = at.xyz + (r.xyz * p.x + u.xyz * p.y + f * p.z) * at.w
-    thrown(w, st + vec2(ink.w * 3.7, ink.w) * if m > 122.5 && m < 123.5 { 2.38095 } else { 0.0 }, m, s.a.x.trunc_i32(), e)
+    thrown(w, st, m, s.a.x.trunc_i32(), e)
 }
 
 @gpu(fragment)
-pub fn occlude(i: Cut, @binding(1, 1) noise: texture2d<f32>, @binding(1, 8) frond: texture2d<f32>, @binding(2, 0) edge: sampler) -> @location(0) vec4 {
-    let f = noise.sample(edge, i.st * 0.42).xyz
+pub fn occlude(i: Cut, @binding(1, 8) frond: texture2d<f32>, @binding(1, 13) leaves: texture2d<f32>, @binding(2, 0) edge: sampler) -> @location(0) vec4 {
+    let l = leaves.sample(edge, i.st).w
     let g = frond.sample(edge, i.st).w
-    if i.m > 122.5 && i.m < 123.5 && f.x + 0.12 * f.y < 0.485 { discard() }
+    if i.m > 122.5 && i.m < 123.5 && l < 0.4 { discard() }
     if i.m > 44.5 && i.m < 45.5 && g < 0.42 { discard() }
     vec4(1.0, 1.0, 1.0, 1.0)
 }
@@ -453,7 +453,7 @@ fn quarter(k: f32) -> vec2 {
 }
 
 @gpu(fragment)
-pub fn surface(i: Beam, @binding(0, 0) @uniform e: Exposure, @binding(1, 0) atlas: texture2d<f32>, @binding(1, 1) noise: texture2d<f32>, @binding(1, 2) homes: texture2d<f32>, @binding(1, 3) downtown: texture2d<f32>, @binding(1, 4) shops: texture2d<f32>, @binding(1, 5) coupe: texture2d<f32>, @binding(1, 6) courier: texture2d<f32>, @binding(1, 7) retail: texture2d<f32>, @binding(1, 8) frond: texture2d<f32>, @binding(1, 9) swatch: texture2d<f32>, @binding(1, 10) locals: texture2d<f32>, @binding(1, 11) stock: texture2d<f32>, @binding(1, 12) asphalt: texture2d<f32>, @binding(2, 0) edge: sampler) -> Film {
+pub fn surface(i: Beam, @binding(0, 0) @uniform e: Exposure, @binding(1, 0) atlas: texture2d<f32>, @binding(1, 1) noise: texture2d<f32>, @binding(1, 2) homes: texture2d<f32>, @binding(1, 3) downtown: texture2d<f32>, @binding(1, 4) shops: texture2d<f32>, @binding(1, 5) coupe: texture2d<f32>, @binding(1, 6) courier: texture2d<f32>, @binding(1, 7) retail: texture2d<f32>, @binding(1, 8) frond: texture2d<f32>, @binding(1, 9) swatch: texture2d<f32>, @binding(1, 10) locals: texture2d<f32>, @binding(1, 11) stock: texture2d<f32>, @binding(1, 12) asphalt: texture2d<f32>, @binding(1, 13) leaves: texture2d<f32>, @binding(2, 0) edge: sampler) -> Film {
     let p = i.world
     let d3 = e.eye.xyz - p
     let d = d3.len()
@@ -470,15 +470,23 @@ pub fn surface(i: Beam, @binding(0, 0) @uniform e: Exposure, @binding(1, 0) atla
     let grain = noise.sample(edge, q * 0.13).xyz
     let broad = noise.sample(edge, q * 0.017).xyz
     let tar = asphalt.sample(edge, p.xz * 0.21).xyz
+    let grit = asphalt.sample(edge, q * 0.37 + vec2(0.31, 0.17)).xyz
+    let drip = noise.sample(edge, vec2(q.x * 0.21, q.y * 0.017)).xyz
     let px = d * e.view.w * 1.6
     let night = e.glow.w
     let seed = i.ink.w
     let tint = lin(i.ink.xyz)
-    let mut s = look(tint * (0.92 + 0.16 * grain.x), n, 0.78, 0.0)
+    let mut s = look(tint * (0.62 + 0.36 * grain.x + 0.42 * grit.y), n, 0.78, 0.0)
     if m >= 100.0 && m < 111.0 {
         s = facade(m, i.st, sx, sy, n, t, v, tint, seed, p.y, grain, e)
-        s.c *= 0.86 + 0.28 * broad.x
-        s.c *= 0.78 + 0.22 * smooth(0.0, 0.75, i.st.y + grain.x * 0.3)
+        // Years of weather: photographed grain, runs of soot, a grubby base
+        let bare = smooth(0.09, 0.3, s.rough)
+        let near = smooth(60.0, 6.0, d)
+        s.c *= mix(1.0, 0.62 + 0.84 * grit.y, bare * (0.35 + 0.4 * near))
+        s.c *= mix(all3(1.0), mix(vec3(0.62, 0.58, 0.53), vec3(1.05, 1.04, 1.02), smooth(0.26, 0.60, drip.x + (grain.y - 0.5) * 0.25)), bare * 0.45)
+        s.c *= 0.80 + 0.36 * broad.x
+        s.c *= mix(1.0, 0.6 + 0.4 * smooth(-0.05, 0.55, i.st.y + (grain.x - 0.5) * 0.7), bare)
+        s.n = bump(s.n, t, up, (grit.x - 0.45) * 0.22 * bare * near, (grit.y - 0.45) * 0.22 * bare * near)
     } else if m == 90.0 || m == 92.0 || m == 91.0 {
         // Asphalt: aggregate, patches, sealed cracks, manholes
         let blotch = broad.x * 0.6 + grain.x * 0.4
@@ -525,7 +533,8 @@ pub fn surface(i: Beam, @binding(0, 0) @uniform e: Exposure, @binding(1, 0) atla
             c *= (0.93 + 0.12 * hash2(floor(g))) * (1.0 - 0.5 * joint * near)
             // Gum, leaves and drips
             let spot = noise.sample_level(edge, p.xz * 0.71, 0.0).z
-            c *= 1.0 - 0.34 * smooth(0.13, 0.06, spot) * near
+            c *= 1.0 - 0.3 * smooth(0.10, 0.05, spot) * near
+            c *= mix(0.84, 1.04, smooth(0.2, 0.7, drip.y * 0.4 + grain.y * 0.6)) * (0.70 + 0.62 * grit.x)
         } else if m == 98.0 {
             let b = cobbles(p.xz, px)
             c = mix(vec3(0.34, 0.145, 0.095), vec3(0.24, 0.12, 0.09), b.y) * (0.75 + 0.5 * grain.x)
@@ -539,7 +548,10 @@ pub fn surface(i: Beam, @binding(0, 0) @uniform e: Exposure, @binding(1, 0) atla
         s = look(c * (1.0 - 0.42 * wet), mix(n, up, wet * dip * step(0.5, n.y)).normalize(), mix(0.84, 0.13 + 0.2 * (1.0 - dip), wet), 0.0)
     } else if m == 95.0 || m == 96.0 || m == 97.0 {
         let steep = smooth(0.90, 0.72, n.y)
-        let a = noise.sample_level(edge, p.xz * 0.9, clamp(log2(px * 40.0), 0.0, 6.0)).xyz
+        // Two turned layers of blades hide the repeat; distance keeps the drift
+        let a0 = noise.sample_level(edge, p.xz * 0.83, clamp(log2(px * 40.0), 0.0, 6.0)).xyz
+        let a1 = noise.sample_level(edge, vec2(p.x * 0.31 + p.z * 0.24, p.z * 0.31 - p.x * 0.24), clamp(log2(px * 18.0), 0.0, 6.0)).yxz
+        let a = mix(a0 * 0.55 + a1 * 0.45, all3(0.42) + (broad - all3(0.42)) * 0.6, smooth(14.0, 70.0, d))
         let dry = smooth(0.42, 0.62, broad.x + 0.12 * grain.x)
         let mut c = mix(vec3(0.052, 0.098, 0.022), vec3(0.165, 0.145, 0.058), dry * tint.x) * (0.5 + 1.0 * a.x) * (0.8 + 0.4 * grain.y)
         c = mix(c, vec3(0.17, 0.125, 0.085) * (0.55 + 0.7 * grain.x), steep)
@@ -567,11 +579,11 @@ pub fn surface(i: Beam, @binding(0, 0) @uniform e: Exposure, @binding(1, 0) atla
         s = look(mix(deep, vec3(0.62, 0.66, 0.66), crest * 0.7), vec3(bend.x * calm, 1.0, bend.y * calm).normalize(), mix(0.055 + 0.13 * (1.0 - calm), 0.7, crest), 0.0)
         s.class = 1.0
     } else if m == 123.0 || m == 125.0 {
-        // Leaf clusters cut from noise, thin enough to pass sunlight
-        let f = noise.sample_grad(edge, i.st * 0.42 + vec2(seed * 3.7, seed), sx * 0.42, sy * 0.42).xyz
-        if m == 123.0 && f.x + 0.12 * f.y < 0.485 - 0.05 * smooth(20.0, 90.0, d) { discard() }
-        let hue = mix(tint, tint * vec3(1.55, 1.25, 0.75), f.y) * i.tag.xyz
-        s = look(hue * (0.45 + 0.95 * f.x), (n + (f - all3(0.5)) * 0.9).normalize(), 0.62, 0.0)
+        // Sprays of real leaf shapes; tone, hue and tilt share the texture
+        let g = if m == 123.0 { leaves.sample_grad(edge, i.st, sx, sy) } else { vec4(noise.sample_grad(edge, i.st * 1.9, sx * 1.9, sy * 1.9).xyz, 1.0) }
+        if m == 123.0 && g.w < mix(0.5, 0.26, smooth(12.0, 90.0, d)) { discard() }
+        let hue = mix(tint * vec3(0.8, 0.9, 0.8), tint * vec3(1.32, 1.1, 0.72), g.y) * i.tag.xyz
+        s = look(hue * (0.28 + 0.86 * g.x), (n + t * ((g.z - 0.5) * 1.1) + up * ((g.y - 0.4) * 0.5)).normalize(), 0.46 + 0.25 * g.y, 0.0)
         s.class = 2.0
     } else if m == 124.0 {
         let b = noise.sample_grad(edge, vec2(i.st.x * 0.6, i.st.y * 0.13), sx * vec2(0.6, 0.13), sy * vec2(0.6, 0.13)).xyz
@@ -640,14 +652,36 @@ pub fn surface(i: Beam, @binding(0, 0) @uniform e: Exposure, @binding(1, 0) atla
         let flake = noise.sample_level(edge, i.st * 3.1, clamp(log2(px * 90.0), 0.0, 7.0)).w - 0.5
         s = look(lin(i.tag.xyz), n, 0.2, 0.32)
         s.c *= 1.0 + flake * 0.16
-        s.c *= 1.0 - 0.32 * smooth(0.46, 0.3, i.st.y + grain.x * 0.12)
+        // Road film gathers along the sills
+        let film = smooth(0.62, 0.18, i.st.y + (grain.x - 0.5) * 0.25)
+        s.c = mix(s.c, vec3(0.13, 0.115, 0.095), film * 0.4)
+        s.rough = mix(s.rough, 0.6, film * 0.5)
         s.class = 4.0
     } else if m >= 82.0 && m <= 88.0 {
         // Lamps and beacons driven by the instance state
         let state = i.tag.w
         let clear = 0.5 + 0.5 * step(0.5, fract(i.st.x * 9.0))
-        if m == 82.0 { s = look(vec3(0.82, 0.86, 0.9) * (0.65 + 0.35 * clear), n, 0.08, 0.3) s.glow = night * 9.0 + 0.35 }
-        if m == 83.0 { s = look(vec3(0.62, 0.018, 0.012) * (0.6 + 0.4 * clear), n, 0.12, 0.1) s.glow = night * 1.3 + 7.0 * step(0.5, state) }
+        let driven = step(-0.5, state)
+        if m == 82.0 {
+            // Clear cover over two projectors and a daytime strip
+            let c0 = (i.st - vec2(0.30, 0.46)) * vec2(2.9, 1.0)
+            let c1 = (i.st - vec2(0.62, 0.48)) * vec2(2.9, 1.0)
+            let r = min(c0.len(), c1.len())
+            let ring = smooth(0.40, 0.37, r) * smooth(0.31, 0.34, r)
+            let eye = smooth(0.30, 0.26, r)
+            let strip = smooth(0.80, 0.84, i.st.y) * smooth(0.97, 0.93, i.st.y) + smooth(0.90, 0.92, i.st.x) * smooth(0.98, 0.96, i.st.x)
+            let c = vec3(0.035, 0.037, 0.04) + all3(0.55) * ring + vec3(0.30, 0.34, 0.38) * eye * (0.35 + 0.65 * smooth(0.0, 0.25, r))
+            s = look(mix(c, all3(0.8), sat(strip)), n, 0.10, 0.6 * max(ring, eye))
+            s.class = 4.0
+            s.glow = driven * (eye * night * 26.0 + sat(strip) * (1.6 + 5.0 * night))
+        }
+        if m == 83.0 {
+            let rim = max(smooth(0.80, 0.86, i.st.y), smooth(0.86, 0.92, i.st.x))
+            let cell = 0.7 + 0.3 * step(0.5, fract(i.st.x * 14.0)) * step(0.3, fract(i.st.y * 5.0))
+            s = look(vec3(0.34, 0.009, 0.007) * cell + vec3(0.3, 0.01, 0.01) * rim, n, 0.12, 0.0)
+            s.class = 4.0
+            s.glow = driven * (rim * (0.25 + 2.6 * night) + night * 0.5 + 6.5 * step(0.5, state) * (0.35 + rim))
+        }
         if m == 84.0 { s = look(vec3(0.85, 0.32, 0.03), n, 0.2, 0.0) s.glow = night * 1.1 }
         let flash = step(0.0, sin(e.eye.w * 19.0)) * step(0.2, abs(fract(e.eye.w * 1.55) - 0.5) + 0.05)
         if m == 85.0 { s = look(vec3(0.9, 0.02, 0.03), n, 0.1, 0.0) s.glow = 22.0 * flash * step(0.25, fract(state + 0.01)) + 0.1 }
@@ -658,11 +692,20 @@ pub fn surface(i: Beam, @binding(0, 0) @uniform e: Exposure, @binding(1, 0) atla
         s = look(vec3(0.022, 0.021, 0.022), n, 0.72, 0.0)
         let r = i.st.len()
         if i.st.x > -1.5 && r < 1.0 {
+            // Five split spokes over a brake disc, bright lip, centre cap
             let a = atan2(i.st.y, i.st.x)
-            let spoke = smooth(0.36, 0.46, abs(fract(a * 0.79577 + 0.5) - 0.5) + 0.12 * r)
-            let rim = max(smooth(0.86, 0.9, r), smooth(0.24, 0.2, r))
-            let solid = max(1.0 - spoke, rim)
-            s = look(mix(vec3(0.015, 0.015, 0.016), vec3(0.46, 0.47, 0.49), solid), bump(n, t, up, (fract(a * 0.79577 + 0.5) - 0.5) * 0.5, 0.0), 0.3, 0.85 * solid)
+            let f = abs(fract(a * 0.79577 + 0.5) - 0.5)
+            let w = max(0.012, px * 2.2)
+            let split = smooth(0.030 / max(r, 0.2) + w, 0.030 / max(r, 0.2) - w, f) * smooth(0.34, 0.42, r)
+            let arm = smooth(0.17 + 0.05 * r + w, 0.17 + 0.05 * r - w, f) * (1.0 - split)
+            let lip = smooth(0.90 - w, 0.90 + w, r)
+            let hub = smooth(0.25 + w, 0.25 - w, r)
+            let metal = max(max(arm, lip), hub)
+            let disc = smooth(0.74, 0.72, r) * smooth(0.30, 0.32, r)
+            let back = mix(vec3(0.006, 0.006, 0.007), vec3(0.10, 0.098, 0.095), disc)
+            let bolt = smooth(0.030, 0.022, abs(r - 0.165)) * smooth(0.10, 0.07, f)
+            s = look(mix(back, vec3(0.42, 0.43, 0.45) * (0.72 + 0.4 * r), metal), bump(n, t, up, (f - 0.1) * arm * 2.2, 0.0), mix(0.55, 0.26, metal), 0.9 * metal + 0.4 * disc * (1.0 - metal))
+            s.c *= (1.0 - 0.8 * bolt) * (1.0 - 0.6 * smooth(0.02, 0.0, abs(r - 0.245)))
         }
     } else if m >= 70.0 && m < 76.0 {
         // Signals: tag.w is 0 green, 1 amber, 2 red for this face
