@@ -1,0 +1,353 @@
+// Light the surfaces, then expose the film: deferred shading, transparent
+// effects, temporal reconstruction, bloom and the final grade.
+fn ggx(n: vec3, v: vec3, l: vec3, rough: f32, f0: vec3) -> vec3 {
+    let h = (v + l).normalize()
+    let nl = sat(dot(n, l))
+    let nv = max(0.001, dot(n, v))
+    let nh = sat(dot(n, h))
+    let a = max(0.0016, rough * rough)
+    let a2 = a * a
+    let d = nh * nh * (a2 - 1.0) + 1.0
+    let k = (rough + 1.0) * (rough + 1.0) * 0.125
+    let g = 1.0 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k))
+    let f = f0 + (all3(1.0) - f0) * pow(1.0 - sat(dot(v, h)), 5.0)
+    f * (a2 / (3.14159265 * d * d) * g * 0.25 * nl)
+}
+
+// Analytic fit to the split-sum environment term.
+fn mirror(f0: vec3, rough: f32, nv: f32) -> vec3 {
+    let r = vec4(-1.0, -0.0275, -0.572, 0.022) * rough + vec4(1.0, 0.0425, 1.04, -0.04)
+    let a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y
+    f0 * (-1.04 * a + r.z) + all3(1.04 * a + r.w)
+}
+
+@gpu(fragment)
+pub fn illuminate(i: Screen, @binding(0, 0) @uniform e: Exposure, @binding(1, 1) noise: texture2d<f32>, @binding(3, 0) dome: texture2d<f32>, @binding(3, 1) depth: texture2d<f32>, @binding(3, 2) base: texture2d<f32>, @binding(3, 3) shape: texture2d<f32>, @binding(3, 4) extra: texture2d<f32>, @binding(3, 5) zbuf: texture2d<f32>, @binding(3, 6) ambient: texture2d<f32>, @binding(3, 7) air: texture2d<f32>, @binding(3, 8) past: texture2d<f32>, @binding(2, 0) edge: sampler) -> @location(0) vec4 {
+    let d = zbuf.sample_level(edge, i.uv, 0.0).x
+    let ray0 = ray(i.uv, e)
+    let dir = ray0.normalize()
+    let fog = air.sample_level(edge, i.uv, 0.0)
+    let r = dither(i.clip.xy, e.aux.z)
+    if d >= 1.0 {
+        let mut sky = dome.sample_level(edge, dome_uv(dir), 0.0).xyz
+        // Sun disc, moon and stars
+        let mu = dot(dir, e.sun.xyz)
+        let open = sat(1.0 - e.mood.z * 0.9)
+        sky += e.glow.xyz * smooth(0.99992, 0.99997, mu) * 60.0 * open * step(e.glow.w, 0.5)
+        if e.glow.w > 0.1 {
+            let moon = smooth(0.99984, 0.99989, dot(dir, e.key.xyz))
+            sky += vec3(2.0, 2.05, 2.2) * moon * e.glow.w * open
+            let g = dir * 190.0 / max(abs(dir.x), max(abs(dir.y), abs(dir.z)))
+            let id = floor(g)
+            let k = hash2(id.xy + vec2(id.z * 7.13, id.z * 3.1))
+            let s = (g - id - all3(0.5)).len()
+            sky += all3(smooth(0.4, 0.05, s)) * smooth(0.9972, 1.0, k) * e.glow.w * open * 0.9 * smooth(0.02, 0.3, dir.y)
+        }
+        return vec4(sky * fog.w + fog.xyz, 1.0)
+    }
+    let z = range_of(d, e)
+    let p = e.eye.xyz + ray0 * z
+    let g0 = base.sample_level(edge, i.uv, 0.0)
+    let g1 = shape.sample_level(edge, i.uv, 0.0)
+    let g2 = extra.sample_level(edge, i.uv, 0.0)
+    let albedo = g0.xyz * g0.xyz
+    let metal = g0.w
+    let n = g1.xyz.normalize()
+    let rough = g1.w
+    let v = -dir
+    let nv = sat(dot(n, v))
+    let class = g2.w
+    let water = class > 0.5 && class < 1.5
+    let leaf = class > 1.5 && class < 2.5
+    let coat = class > 3.0
+    let dist = z * ray0.len()
+    // Depth-aware upsample of the half-resolution occlusion
+    let mut ao = 0.0
+    let mut total = 0.0
+    for k in 0i32..4i32 {
+        let q = i.uv + (vec2((k % 2).to_f32(), (k / 2).to_f32()) - vec2(0.5, 0.5)) * e.view.zw * 2.6
+        let a = ambient.sample_level(edge, q, 0.0)
+        let w = 1.0 / (0.02 * z + 0.02 + abs(a.w - z))
+        ao += a.x * w
+        total += w
+    }
+    ao /= total
+    let inside = e.aux.w > 0.5
+    let sun = if inside { 0.0 } else { sunlight(p, n, r, e, depth, edge) }
+    let l = e.key.xyz
+    let nl = dot(n, l)
+    let f0 = mix(all3(if water { 0.02 } else { 0.042 }), albedo, metal)
+    let diffuse = albedo * (1.0 - metal)
+    let mut lit = all3(0.0)
+    let key = e.glow.xyz * sun
+    if leaf {
+        lit += diffuse * key * (sat(nl * 0.6 + 0.4) + 0.75 * pow(sat(-dot(v, l)), 4.0) + 0.18) * 0.31831
+    } else {
+        lit += diffuse * key * sat(nl) * 0.31831
+    }
+    lit += ggx(n, v, l, max(rough, 0.045), f0) * key
+    // Sky light by direction, with one tinted bounce from the street
+    let sky = dome.sample_level(edge, dome_uv(vec3(n.x, n.y * 0.82 + 0.18, n.z).normalize()), 5.4).xyz
+    let zenith = dome.sample_level(edge, vec2(0.3, 0.86), 5.0).xyz
+    let bounce = (zenith * 0.22 + e.glow.xyz * (0.06 * sat(l.y))) * vec3(0.92, 0.88, 0.8) * sat(0.55 - n.y * 0.5)
+    let soft = all3(ao) + (all3(1.0) - all3(ao)) * albedo * 0.35 * ao
+    let lamp = if inside { vec3(1.25, 1.08, 0.86) * (0.7 + 0.3 * n.y) } else { sky * (0.62 + 0.38 * n.y) + bounce }
+    lit += diffuse * lamp * soft
+    // Reflections: screen first, sky dome when the ray leaves the picture
+    let rd = reflect(-v, n)
+    let rr = vec3(rd.x, if water { abs(rd.y) } else { rd.y }, rd.z)
+    let dome_c = if inside { vec3(0.5, 0.44, 0.36) } else { dome.sample_level(edge, dome_uv(rr), sqrt(rough) * 6.0).xyz }
+    let mut spec = dome_c * mix(1.0, ao, if water { 0.0 } else { 0.8 }) * smooth(-0.35, 0.12, rr.y + if water { 1.0 } else { 0.0 })
+    if (rough < 0.34 || water) && dist < 900.0 {
+        let step0 = max(0.12, z * 0.018)
+        let mut t = step0 * (0.6 + r)
+        let mut last = 0.0
+        for k in 0i32..18i32 {
+            let q = p + n * (0.02 + z * 0.0012) + rr * t
+            let s = project(q, e)
+            if s.z < e.front.w { break }
+            let uv = s.xy / s.z * 0.5 + vec2(0.5, 0.5)
+            if uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0 { break }
+            let h = range_of(zbuf.sample_level(edge, uv, 0.0).x, e)
+            let gap = s.z - h
+            if gap > 0.0 {
+                if gap < (t - last) * 1.6 + 0.3 {
+                    let was = project0(q, e)
+                    let at = was.xy / max(0.01, was.z) * 0.5 + vec2(0.5, 0.5)
+                    let rim = smooth(0.0, 0.09, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)))
+                    let c = past.sample_level(edge, at, 0.0).xyz
+                    spec = mix(spec, min(c, all3(24.0)), rim * smooth(0.34, 0.12, rough))
+                }
+                break
+            }
+            last = t
+            t += step0 + t * 0.34
+        }
+    }
+    lit += spec * mirror(f0, rough, nv)
+    if coat {
+        // Clear lacquer over the base colour
+        let f = 0.04 + 0.96 * pow(1.0 - nv, 5.0)
+        let c = if inside { vec3(0.5, 0.44, 0.36) } else { dome.sample_level(edge, dome_uv(rr), 0.8).xyz }
+        lit = lit * (1.0 - f) + mix(c, spec, 0.6) * f * mix(0.45, 1.0, ao) + ggx(n, v, l, 0.06, all3(0.04)) * key
+    }
+    if water {
+        // Light scattered back through thin wave crests
+        lit += vec3(0.010, 0.052, 0.046) * (luma(sky) + luma(key) * 0.06) * (0.6 + 1.6 * sat(0.5 - n.y * 0.5 + (1.0 - nv) * 0.3))
+    }
+    // Street lamps, headlights, muzzle flashes and fires
+    let count = e.ride.w.trunc_i32()
+    for k in 0i32..24i32 {
+        if k >= count { break }
+        let a = e.lamps[k * 3]
+        let to = a.xyz - p
+        let d2 = dot(to, to)
+        if d2 < a.w * a.w {
+            let hue = e.lamps[k * 3 + 1]
+            let aim = e.lamps[k * 3 + 2]
+            let far = sqrt(d2)
+            let w = to / far
+            let fall = sat(1.0 - d2 / (a.w * a.w))
+            let cone = if hue.w > -0.5 { smooth(hue.w, hue.w + aim.w, dot(-w, aim.xyz)) } else { 1.0 }
+            let power = hue.xyz * (fall * fall * cone / (d2 + 0.6))
+            lit += (diffuse * (sat(dot(n, w)) + if leaf { 0.3 } else { 0.0 }) * 0.31831 + ggx(n, v, w, max(rough, 0.12), f0)) * power
+        }
+    }
+    lit += albedo * g2.z * if e.glow.w > 0.2 { 1.0 } else { 1.6 }
+    let c = lit * fog.w + fog.xyz
+    vec4(min(c, all3(260.0)), 1.0)
+}
+
+// --------------------------------------------------------- smoke and sparks
+@copy
+struct Puff {
+    @builtin(position)
+    clip: vec4,
+    @location(0)
+    hue: vec4,
+    @location(1)
+    st: vec2,
+    @location(2)
+    how: vec3,
+    @location(3)
+    z: f32,
+}
+
+@gpu(vertex)
+pub fn drift(@location(0) p: vec3, @location(1) st: vec2, @location(2) how: vec3, @location(3) hue: vec4, @binding(0, 0) @uniform e: Exposure) -> Puff {
+    let a = project(p, e)
+    Puff { clip: raster(vec4(a.x + e.aux.x * a.z, a.y + e.aux.y * a.z, a.z - 2.0 * e.front.w, a.z)), hue: hue, st: st, how: how, z: a.z }
+}
+
+// how.x: 0 smoke, 1 light, 2 solid marker; how.y: brightness; how.z: seed
+@gpu(fragment)
+pub fn haze(i: Puff, @binding(0, 0) @uniform e: Exposure, @binding(1, 1) noise: texture2d<f32>, @binding(3, 0) dome: texture2d<f32>, @binding(3, 5) zbuf: texture2d<f32>, @binding(2, 0) edge: sampler) -> @location(0) vec4 {
+    let uv = i.clip.xy * e.view.zw
+    let z = range_of(zbuf.sample_level(edge, uv, 0.0).x, e)
+    let fade = sat((z - i.z) * if i.how.x > 0.5 { 9.0 } else { 1.4 })
+    let r = (i.st - vec2(0.5, 0.5)).len() * 2.0
+    if i.how.x > 1.5 {
+        let a = i.hue.w * fade
+        return vec4(i.hue.xyz * i.how.y * a, a * 0.3)
+    }
+    if i.how.x > 0.5 {
+        let a = pow(sat(1.0 - r), 2.2) * i.hue.w * fade
+        return vec4(i.hue.xyz * i.how.y * a, 0.0)
+    }
+    let n = noise.sample_level(edge, i.st * 0.42 + vec2(i.how.z, i.how.z * 1.7 + e.eye.w * 0.02), 1.0).x
+    let a = smooth(1.0, 0.1, r + (n - 0.5) * 1.1) * i.hue.w * fade
+    let light = dome.sample_level(edge, vec2(0.4, 0.8), 5.0).xyz + e.glow.xyz * 0.11 + all3(0.02)
+    vec4(i.hue.xyz * light * i.how.y * a, a)
+}
+
+// ----------------------------------------------------------------- the film
+fn tone(c: vec3) -> vec3 {
+    c / (1.0 + max(c.x, max(c.y, c.z)))
+}
+
+fn untone(c: vec3) -> vec3 {
+    c / max(0.001, 1.0 - max(c.x, max(c.y, c.z)))
+}
+
+@gpu(fragment)
+pub fn settle(i: Screen, @binding(0, 0) @uniform e: Exposure, @binding(3, 9) frame: texture2d<f32>, @binding(3, 4) extra: texture2d<f32>, @binding(3, 5) zbuf: texture2d<f32>, @binding(3, 8) past: texture2d<f32>, @binding(2, 0) edge: sampler) -> @location(0) vec4 {
+    let px = e.view.zw
+    // Follow the nearest surface so silhouettes keep their history.
+    let mut near = 1.0
+    let mut at = i.uv
+    let mut lo = all3(99.0)
+    let mut hi = all3(-99.0)
+    let mut sum = all3(0.0)
+    let mut sq = all3(0.0)
+    let mut now = all3(0.0)
+    let mut wt = 0.0
+    for y in 0i32..3i32 {
+        for x in 0i32..3i32 {
+            let o = vec2((x - 1).to_f32(), (y - 1).to_f32())
+            let q = i.uv + o * px
+            let c = tone(max(all3(0.0), frame.sample_level(edge, q, 0.0).xyz))
+            let h = zbuf.sample_level(edge, q, 0.0).x
+            if h < near {
+                near = h
+                at = q
+            }
+            lo = min(lo, c)
+            hi = max(hi, c)
+            sum += c
+            sq += c * c
+            let j = o + e.aux.xy * e.view.xy * 0.5
+            let w = exp(-2.2 * dot(j, j))
+            now += c * w
+            wt += w
+        }
+    }
+    now /= wt
+    let mut move = extra.sample_level(edge, at, 0.0).xy
+    if near >= 1.0 {
+        let q = project0(e.eye.xyz + (ray(i.uv, e)) * 9000.0, e)
+        move = i.uv - (q.xy / max(0.01, q.z) * 0.5 + vec2(0.5, 0.5))
+    }
+    let back = i.uv - move
+    if back.x < 0.0 || back.y < 0.0 || back.x > 1.0 || back.y > 1.0 || e.aux.z < 1.5 { return vec4(untone(now), 1.0) }
+    let mean = sum / 9.0
+    let dev = sqrt(max(all3(0.0), sq / 9.0 - mean * mean)) * 1.25
+    let old = tone(max(all3(0.0), past.sample_level(edge, back, 0.0).xyz))
+    let kept = clamp(old, max(lo, mean - dev), min(hi, mean + dev))
+    let speed = (move * e.view.xy).len()
+    let blend = mix(0.075, 0.22, sat(speed * 0.05))
+    vec4(untone(mix(kept, now, blend)), 1.0)
+}
+
+@gpu(fragment)
+pub fn gather(i: Screen, @binding(0, 1) @uniform s: Pass, @binding(3, 9) frame: texture2d<f32>, @binding(2, 0) edge: sampler) -> @location(0) vec4 {
+    let o = s.a.xy
+    let a = frame.sample_level(edge, i.uv + vec2(-o.x, -o.y), 0.0).xyz
+    let b = frame.sample_level(edge, i.uv + vec2(o.x, -o.y), 0.0).xyz
+    let c = frame.sample_level(edge, i.uv + vec2(-o.x, o.y), 0.0).xyz
+    let d = frame.sample_level(edge, i.uv + vec2(o.x, o.y), 0.0).xyz
+    if s.a.z > 0.5 {
+        // First step weighs samples so single hot pixels cannot flicker.
+        let wa = 1.0 / (1.0 + luma(a))
+        let wb = 1.0 / (1.0 + luma(b))
+        let wc = 1.0 / (1.0 + luma(c))
+        let wd = 1.0 / (1.0 + luma(d))
+        return vec4((a * wa + b * wb + c * wc + d * wd) / (wa + wb + wc + wd), 1.0)
+    }
+    vec4((a + b + c + d) * 0.25, 1.0)
+}
+
+@gpu(fragment)
+pub fn spread(i: Screen, @binding(0, 1) @uniform s: Pass, @binding(3, 9) frame: texture2d<f32>, @binding(2, 0) edge: sampler) -> @location(0) vec4 {
+    let o = s.a.xy
+    let mut c = frame.sample_level(edge, i.uv, 0.0).xyz * 4.0
+    for k in 0i32..4i32 {
+        let x = (k % 2).to_f32() * 2.0 - 1.0
+        let y = (k / 2).to_f32() * 2.0 - 1.0
+        c += frame.sample_level(edge, i.uv + vec2(x * o.x, y * o.y), 0.0).xyz
+        c += frame.sample_level(edge, i.uv + vec2(x * o.x, 0.0) * step(0.0, y) + vec2(0.0, x * o.y) * step(y, 0.0), 0.0).xyz * 2.0
+    }
+    vec4(c / 16.0, 1.0)
+}
+
+fn film(x: vec3) -> vec3 {
+    // Narkowicz fit, with a slightly longer toe
+    let c = x * 0.92
+    clamp((c * (c * 2.51 + all3(0.03))) / (c * (c * 2.43 + all3(0.59)) + all3(0.14)), all3(0.0), all3(1.0))
+}
+
+fn droplets(uv: vec2, t: f32, s: f32) -> f32 {
+    let p = vec2(uv.x - uv.y * 0.12, uv.y + t * 1.6 / s) * vec2(150.0, 9.0) * s
+    let a = hash2(floor(p))
+    let f = fract(p)
+    smooth(0.12, 0.0, abs(f.x - 0.5)) * smooth(0.05, 0.2, f.y) * smooth(0.7, 0.2, f.y) * smooth(0.76, 1.0, a)
+}
+
+@gpu(fragment)
+pub fn print_film(i: Screen, @binding(0, 0) @uniform e: Exposure, @binding(3, 9) frame: texture2d<f32>, @binding(3, 10) bloom: texture2d<f32>, @binding(3, 11) meter: texture2d<f32>, @binding(3, 4) extra: texture2d<f32>, @binding(2, 0) edge: sampler) -> @location(0) vec4 {
+    let px = e.view.zw
+    let mut c = frame.sample_level(edge, i.uv, 0.0).xyz
+    let move = clamp(extra.sample_level(edge, i.uv, 0.0).xy * e.mood.w, vec2(-0.03, -0.03), vec2(0.03, 0.03))
+    if (move * e.view.xy).len() > 1.5 {
+        let r = dither(i.clip.xy, e.aux.z) - 0.5
+        let mut sum = c
+        for k in 0i32..6i32 {
+            sum += frame.sample_level(edge, i.uv + move * ((k.to_f32() + r) / 6.0 - 0.42), 0.0).xyz
+        }
+        c = sum / 7.0
+    } else {
+        // Unsharp mask restores detail softened by the temporal filter.
+        let a = frame.sample_level(edge, i.uv + vec2(px.x, 0.0), 0.0).xyz + frame.sample_level(edge, i.uv - vec2(px.x, 0.0), 0.0).xyz
+        let b = frame.sample_level(edge, i.uv + vec2(0.0, px.y), 0.0).xyz + frame.sample_level(edge, i.uv - vec2(0.0, px.y), 0.0).xyz
+        let m = tone(c)
+        let k = tone((a + b) * 0.25)
+        c = untone(clamp(m + (m - k) * 0.42, all3(0.0), all3(0.996)))
+    }
+    let b = bloom.sample_level(edge, i.uv, 0.0).xyz
+    c = mix(c, b, 0.045 + 0.05 * e.glow.w)
+    // Meter the scene from the smallest bloom level, centre weighted.
+    let mut lum = 0.0
+    for k in 0i32..9i32 {
+        let q = vec2(0.22 + 0.28 * (k % 3).to_f32(), 0.26 + 0.2 * (k / 3).to_f32())
+        lum += log2(0.02 + luma(meter.sample_level(edge, q, 0.0).xyz))
+    }
+    let average = exp2(lum / 9.0)
+    let gain = 0.27 / pow(clamp(average, 0.05, 9.0), 0.74) * mix(1.0, 0.5, e.glow.w)
+    c *= gain
+    let xy = i.uv - vec2(0.5, 0.5)
+    let wide = vec2(xy.x * e.view.x * e.view.w, xy.y)
+    if e.mood.x > 0.6 && e.aux.w < 0.5 {
+        let rain = droplets(wide, -e.eye.w, 1.0) + droplets(wide, -e.eye.w - 7.3, 1.7) * 0.7
+        c += all3(0.05) * rain
+    }
+    c *= 1.0 - 0.46 * dot(xy, xy) * 1.5
+    c = film(c)
+    // Grade: cool shadows, warm highlights, restrained saturation
+    let y = luma(c)
+    c = mix(all3(y), c, 1.07)
+    c += (vec3(-0.006, 0.0, 0.012) * (1.0 - y) + vec3(0.012, 0.003, -0.012) * y) * 0.9
+    c = pow(max(c, all3(0.0)), all3(0.4545))
+    c += all3((hash2(i.clip.xy + vec2(e.aux.z * 3.1, e.aux.z)) - 0.5) * 0.016)
+    // Desaturate when the player goes down
+    let gone = e.view.x * 0.0 + e.right0.w * 0.0
+    vec4(c + all3(gone), 1.0)
+}

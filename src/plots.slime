@@ -1,0 +1,370 @@
+// Blocks are convex polygons cut from the grid by the diagonal avenues and
+// the shoreline. Lots line every frontage and fill the block without overlap.
+const BLOCKS: i32 = 2100
+const SPLIT: i32 = 1914
+
+@copy
+struct Poly {
+    n: i32,
+    p: [vec2; 14],
+}
+
+@copy
+struct Lot {
+    area: Poly,
+    a: vec2,
+    b: vec2,
+    out: vec2,
+    width: f32,
+    depth: f32,
+    seed: i32,
+    zone: i32,
+    floors: i32,
+    corner: bool,
+}
+
+fn empty() -> Poly {
+    Poly { n: 0, p: [vec2(0.0, 0.0); 14] }
+}
+
+fn four(a: vec2, b: vec2, c: vec2, d: vec2) -> Poly {
+    let mut q = empty()
+    q.n = 4
+    q.p[0] = a
+    q.p[1] = b
+    q.p[2] = c
+    q.p[3] = d
+    q
+}
+
+// Keep the side of a line where dot(p, n) <= d.
+fn cut(s: Poly, n: vec2, d: f32) -> Poly {
+    let mut q = empty()
+    if s.n < 3 { return q }
+    for i in 0i32..s.n {
+        let a = s.p[i]
+        let b = s.p[(i + 1) % s.n]
+        let u = a.dot(n) - d
+        let v = b.dot(n) - d
+        if u <= 0.0 && q.n < 13 {
+            q.p[q.n] = a
+            q.n += 1
+        }
+        if u < -0.001 && v > 0.001 || u > 0.001 && v < -0.001 {
+            if q.n < 13 {
+                q.p[q.n] = a + (b - a) * (u / (u - v))
+                q.n += 1
+            }
+        }
+    }
+    if q.n < 3 { q.n = 0 }
+    q
+}
+
+fn area(s: Poly) -> f32 {
+    let mut a = 0.0
+    for i in 0i32..s.n { a += cross2(s.p[i], s.p[(i + 1) % s.n]) }
+    a * 0.5
+}
+
+fn middle(s: Poly) -> vec2 {
+    let mut a = vec2(0.0, 0.0)
+    for i in 0i32..s.n { a += s.p[i] }
+    a * (1.0 / max(1.0, s.n.to_f32()))
+}
+
+fn face_out(a: vec2, b: vec2) -> vec2 {
+    let d = b - a
+    vec2(d.y, -d.x) * (1.0 / max(0.0001, d.len()))
+}
+
+fn inset(s: Poly, p: vec2) -> f32 {
+    let mut d = 999.0
+    if s.n < 3 { return -999.0 }
+    for i in 0i32..s.n {
+        let a = s.p[i]
+        let b = s.p[(i + 1) % s.n]
+        if (b - a).len() > 0.05 { d = min(d, (a - p).dot(face_out(a, b))) }
+    }
+    d
+}
+
+fn shrink(s: Poly, w: f32) -> Poly {
+    let mut q = s
+    for i in 0i32..s.n {
+        let a = s.p[i]
+        let b = s.p[(i + 1) % s.n]
+        if (b - a).len() > 0.05 {
+            let n = face_out(a, b)
+            q = cut(q, n, a.dot(n) - w)
+        }
+    }
+    q
+}
+
+fn block_zone(id: i32) -> i32 {
+    if id >= SPLIT { return zone_b((id - SPLIT) % B_COLS, (id - SPLIT) / B_COLS) }
+    zone_a(id / 2 % A_COLS, id / 2 / A_COLS)
+}
+
+fn block_poly(id: i32) -> Poly {
+    if id >= SPLIT {
+        let i = (id - SPLIT) % B_COLS
+        let j = (id - SPLIT) / B_COLS
+        if i > B_COLS - 2 || j > B_ROWS - 2 { return empty() }
+        let a = bu(i) + 7.5
+        let b = bu(i + 1) - 7.5
+        let c = bv(j) + bv_half(j)
+        let d = bv(j + 1) - bv_half(j + 1)
+        let mut q = cut(four(market(a, d), market(b, d), market(b, c), market(a, c)), vec2(0.0, -1.0), -DIVISION - 7.0)
+        if j < 7 { q = quay(q) }
+        return q
+    }
+    let i = id / 2 % A_COLS
+    let j = id / 2 / A_COLS
+    if i > A_COLS - 2 || j > A_ROWS - 2 { return empty() }
+    let a = ax(i) + ax_half(i)
+    let b = ax(i + 1) - ax_half(i + 1)
+    let c = az(j) + az_half(j)
+    let d = az(j + 1) - az_half(j + 1)
+    let mut q = four(vec2(a, c), vec2(b, c), vec2(b, d), vec2(a, d))
+    let high = id % 2 == 1
+    let m = vec2(0.6, -0.8)
+    if j >= 19 && i >= 17 && i < 28 && az(j + 1) > 270.0 {
+        let n = vec2(0.70710678, 0.70710678)
+        return quay(if high { cut(q, n * -1.0, -397.323) } else { cut(q, n, 383.323) })
+    }
+    if j >= 5 && j < 7 && i >= 11 && i < 15 {
+        return if high { cut(q, m * -1.0, -11.0) } else { cut(q, m, -11.0) }
+    }
+    if high { return empty() }
+    if j >= 7 && i > 13 { q = cut(q, m, -11.0) }
+    if i > 23 && j > 18 { q = quay(q) }
+    q
+}
+
+fn quay(s: Poly) -> Poly {
+    let mut q = s
+    let mut a = drive_pt(2, 1)
+    for k in 2i32..11i32 {
+        let b = drive_pt(2, k)
+        let v = b - a
+        let n = vec2(-v.y, v.x) * (1.0 / v.len())
+        q = cut(q, n, a.dot(n) - 9.5)
+        a = b
+    }
+    q
+}
+
+// Which block, if any, owns a point. Roads belong to the cell they border.
+fn block_at(x: f32, z: f32) -> i32 {
+    if soma(x, z) {
+        let u = along(vec2(x, z))
+        let v = aside(vec2(x, z))
+        if u < bu(0) || u >= bu(B_COLS - 1) || v >= bv(B_ROWS - 1) { return -1 }
+        let mut i = 0
+        while i < B_COLS - 2 && u >= bu(i + 1) { i += 1 }
+        let mut j = 0
+        while j < B_ROWS - 2 && v >= bv(j + 1) { j += 1 }
+        return if built(zone_b(i, j)) { SPLIT + j * B_COLS + i } else { -1 }
+    }
+    if x < ax(0) || x >= ax(A_COLS - 1) || z < az(0) || z >= az(A_ROWS - 1) { return -1 }
+    let i = col_of(x)
+    let j = row_of(z)
+    if !built(zone_a(i, j)) { return -1 }
+    let mut high = 0
+    if j >= 19 && i >= 17 && i < 28 && x + z > 552.0 { high = 1 }
+    if j >= 5 && j < 7 && i >= 11 && i < 15 && aside(vec2(x, z)) > 0.0 { high = 1 }
+    (j * A_COLS + i) * 2 + high
+}
+
+fn walk_width(k: i32) -> f32 {
+    match k {
+        1 => 4.8, 4 => 4.8, 15 => 4.8, 6 => 4.6, 12 => 3.6, 8 => 3.7, 14 => 4.6, _ => 4.1,
+    }
+}
+
+fn open_block(k: i32) -> bool {
+    k == GREEN || k == PLAZA
+}
+
+// 0 carriageway, 1 pavement, 2 open ground, 3 solid, 4 water
+fn footing(x: f32, z: f32) -> i32 {
+    if on_bridge(x, z) { return if abs(x - BRIDGE_X) < 9.2 { 0 } else { 1 } }
+    let id = block_at(x, z)
+    if id < 0 {
+        if inland(x, z) < 0.0 { return 4 }
+        return 2
+    }
+    let d = inset(block_poly(id), vec2(x, z))
+    if d < 0.0 { return 0 }
+    let k = block_zone(id)
+    if d < walk_width(k) { return 1 }
+    if open_block(k) { return 2 }
+    if k == LANDMARK { return if landmark_solid(id, x, z) { 3 } else { 1 } }
+    3
+}
+
+// Raised sidewalks sit a curb above the terraced street.
+fn floor_at(x: f32, z: f32) -> f32 {
+    let g = grade(x, z)
+    let id = block_at(x, z)
+    if id >= 0 && !on_bridge(x, z) {
+        let d = inset(block_poly(id), vec2(x, z))
+        if d > 0.0 { return g + 0.15 }
+    }
+    g
+}
+
+fn lot_width(k: i32, r: f32) -> f32 {
+    match k {
+        1 => 24.0 + r * 26.0, 15 => 26.0 + r * 30.0, 4 => 15.0 + r * 18.0, 6 => 26.0 + r * 20.0,
+        5 => 11.0 + r * 5.0, 7 => 17.0 + r * 18.0, 14 => 30.0 + r * 28.0, 13 => 13.0 + r * 12.0,
+        2 => 8.0 + r * 4.0, 3 => 9.4 + r * 6.0, 9 => 9.6 + r * 3.2, 8 => 8.2 + r * 1.6, 12 => 7.7 + r * 0.8, _ => 7.7 + r * 1.4,
+    }
+}
+
+fn lot_depth(k: i32) -> f32 {
+    match k {
+        1 => 40.0, 15 => 40.0, 4 => 30.0, 6 => 34.0, 5 => 18.0, 7 => 26.0, 14 => 36.0, 13 => 18.0, 12 => 15.0, 8 => 15.5, _ => 16.0,
+    }
+}
+
+fn storeys(k: i32, seed: i32, p: vec2) -> i32 {
+    let r = rand(seed * 7 + 3)
+    let s = rand(seed * 13 + 11)
+    let f = match k {
+        1 => {
+            let core = max(0.0, 1.0 - (p - vec2(318.0, 250.0)).len() / 230.0)
+            6.0 + r * 9.0 + core * (8.0 + s * s * 34.0)
+        },
+        15 => {
+            let core = max(0.0, 1.0 - (p - vec2(440.0, 190.0)).len() / 260.0)
+            6.0 + r * 10.0 + core * (6.0 + s * s * 40.0)
+        },
+        4 => 4.0 + r * 6.0 + if s > 0.86 { 9.0 } else { 0.0 },
+        5 => 4.0 + r * 3.4,
+        6 => 3.0 + r * 3.0,
+        7 => 2.0 + r * 3.2 + if s > 0.93 { 7.0 } else { 0.0 },
+        14 => 4.0 + r * 5.0,
+        3 => 3.0 + r * 3.4 + if s > 0.93 { 8.0 } else { 0.0 },
+        2 => 3.0 + r * 1.9,
+        9 => 3.0 + r * 1.2,
+        13 => 2.0 + r * 1.8,
+        12 => 2.0 + r * 0.7,
+        8 => 2.6 + r * 1.2,
+        _ => 2.7 + r * 1.2,
+    }
+    max(2, f.trunc_i32())
+}
+
+// Subdivide a block. Long frontages run through; short ones fit between them.
+fn parcel(id: i32, mut out: [Lot]) -> i32 {
+    let k = block_zone(id)
+    if !built(k) || open_block(k) || k == LANDMARK { return 0 }
+    let rim = shrink(block_poly(id), walk_width(k))
+    if rim.n < 3 || area(rim) < 40.0 { return 0 }
+    let mut order = [0; 14]
+    let mut lens = [0.0; 14]
+    for i in 0i32..rim.n {
+        lens[i] = (rim.p[(i + 1) % rim.n] - rim.p[i]).len()
+        order[i] = i
+    }
+    for a in 1i32..rim.n {
+        let mut b = a
+        while b > 0 && lens[order[b]] > lens[order[b - 1]] + 0.01 {
+            let w = order[b]
+            order[b] = order[b - 1]
+            order[b - 1] = w
+            b -= 1
+        }
+    }
+    // Half of the narrowest span bounds how deep a lot can run.
+    let mut span = 999.0
+    for i in 0i32..rim.n {
+        let n = face_out(rim.p[i], rim.p[(i + 1) % rim.n])
+        let mut far = 0.0
+        for j in 0i32..rim.n { far = max(far, (rim.p[i] - rim.p[j]).dot(n)) }
+        if lens[i] > 6.0 { span = min(span, far) }
+    }
+    let depth = min(lot_depth(k), if span < 25.0 { span } else { span * 0.5 })
+    let mut count = 0
+    for r in 0i32..rim.n {
+        let e = order[r]
+        let a = rim.p[e]
+        let b = rim.p[(e + 1) % rim.n]
+        if lens[e] > 5.0 {
+            let d = (b - a) * (1.0 / lens[e])
+            let n = vec2(d.y, -d.x)
+            let mut s0 = 0.0
+            let mut s1 = lens[e]
+            for q in 0i32..r {
+                let o = order[q]
+                let m = face_out(rim.p[o], rim.p[(o + 1) % rim.n])
+                let w = max(0.25, abs(cross2(m, n)))
+                if o == (e + 1) % rim.n { s1 -= depth / w }
+                if (o + 1) % rim.n == e { s0 += depth / w }
+            }
+            let base = id * 97 + e * 31
+            let room = s1 - s0
+            if room > 4.5 {
+                let mut w = lot_width(k, rand(base + 5))
+                let pieces = max(1, (room / w + 0.5).trunc_i32())
+                w = room / pieces.to_f32()
+                for t in 0i32..pieces {
+                    let l0 = a + d * (s0 + w * t.to_f32())
+                    let l1 = l0 + d * w
+                    let mut foot = four(l0, l1, l1 - n * depth, l0 - n * depth)
+                    for q in 0i32..rim.n {
+                        if q != e && lens[q] > 0.1 {
+                            let m = face_out(rim.p[q], rim.p[(q + 1) % rim.n])
+                            foot = cut(foot, m, rim.p[q].dot(m))
+                        }
+                    }
+                    for q in 0i32..r {
+                        let o = order[q]
+                        if lens[o] > 5.0 {
+                            let m = face_out(rim.p[o], rim.p[(o + 1) % rim.n])
+                            foot = cut(foot, m, rim.p[o].dot(m) - depth)
+                        }
+                    }
+                    let size = area(foot)
+                    if foot.n >= 3 && size > 24.0 && count < 64 {
+                        let seed = base + t * 7 + 1
+                        out[count] = Lot { area: foot, a: l0, b: l1, out: n, width: w, depth: depth, seed: seed, zone: k, floors: storeys(k, seed, l0), corner: t == 0 || t == pieces - 1 }
+                        count += 1
+                    }
+                }
+            }
+        }
+    }
+    count
+}
+
+
+// Drop slivers left by successive cuts, so every corner can be rounded.
+fn tidy(s: Poly) -> Poly {
+    let mut q = empty()
+    for i in 0i32..s.n {
+        let a = s.p[i]
+        let last = if q.n > 0 { q.p[q.n - 1] } else { vec2(-9999.0, 0.0) }
+        if (a - last).len() > 1.6 {
+            q.p[q.n] = a
+            q.n += 1
+        }
+    }
+    if q.n > 2 && (q.p[0] - q.p[q.n - 1]).len() < 1.6 { q.n -= 1 }
+    if q.n < 3 { q.n = 0 }
+    q
+}
+
+// Corner i of a polygon moved inward by w along both edges.
+fn mitre(s: Poly, i: i32, w: f32) -> vec2 {
+    let a = s.p[(i + s.n - 1) % s.n]
+    let b = s.p[i]
+    let c = s.p[(i + 1) % s.n]
+    let m = face_out(a, b)
+    let n = face_out(b, c)
+    let k = 1.0 + m.dot(n)
+    b - (m + n) * (w / max(k, 0.12))
+}

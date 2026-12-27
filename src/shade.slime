@@ -1,0 +1,756 @@
+// Surface stage: every material in the city writes albedo, shape and motion.
+// Materials are small integers carried by the vertices; tint and seed vary.
+@copy
+struct Beam {
+    @builtin(position)
+    clip: vec4,
+    @location(0)
+    world: vec3,
+    @location(1)
+    normal: vec3,
+    @location(2)
+    ink: vec4,
+    @location(3)
+    st: vec2,
+    @location(4)
+    kind: vec2,
+    @location(5)
+    now: vec3,
+    @location(6)
+    was: vec3,
+    @location(7)
+    tag: vec4,
+}
+
+@copy
+struct Film {
+    @location(0)
+    base: vec4,
+    @location(1)
+    shape: vec4,
+    @location(2)
+    extra: vec4,
+}
+
+// Albedo, bent normal, roughness, metalness, emission and lighting class.
+@copy
+struct Look {
+    c: vec3,
+    n: vec3,
+    rough: f32,
+    metal: f32,
+    glow: f32,
+    class: f32,
+}
+
+fn place(p: vec3, was: vec3, n: vec3, ink: vec4, m: f32, st: vec2, tag: vec4, e: Exposure) -> Beam {
+    let a = project(p, e)
+    let b = project0(was, e)
+    Beam { clip: raster(vec4(a.x + e.aux.x * a.z, a.y + e.aux.y * a.z, a.z - 2.0 * e.front.w, a.z)), world: p, normal: n, ink: ink, st: st, kind: vec2(m, 0.0), now: a, was: b, tag: tag }
+}
+
+@gpu(vertex)
+pub fn fixed(@location(0) p: vec3, @location(1) st: vec2, @location(2) n: vec4, @location(3) ink: vec4, @binding(0, 0) @uniform e: Exposure) -> Beam {
+    let m = n.w * 127.0
+    let mut q = p
+    if m > 122.5 && m < 123.5 { q += vec3(sin(e.eye.w * 1.3 + p.x * 0.4 + p.y * 0.5), 0.0, sin(e.eye.w * 1.7 + p.z * 0.5)) * 0.055 }
+    place(q, q, n.xyz, ink, m, st, vec4(1.0, 1.0, 1.0, 0.0), e)
+}
+
+// Instances: position and scale, right axis, up axis, colour, motion.
+@gpu(vertex)
+pub fn flock(@location(0) p: vec3, @location(1) st: vec2, @location(2) n: vec4, @location(3) ink: vec4, @location(4) at: vec4, @location(5) r: vec4, @location(6) u: vec4, @location(7) hue: vec4, @location(8) go: vec4, @binding(0, 0) @uniform e: Exposure) -> Beam {
+    let f = cross(r.xyz, u.xyz)
+    let m = n.w * 127.0
+    let mut q = p
+    // Leaves breathe with the wind, trunks barely.
+    if m > 122.5 && m < 123.5 || m > 44.5 && m < 45.5 {
+        let w = sin(e.eye.w * 1.7 + at.x * 0.31 + p.y * 0.7) * 0.6 + sin(e.eye.w * 3.9 + at.z + p.x * 2.1) * 0.25
+        q += vec3(w, 0.0, w * 0.6) * (0.012 * p.y)
+    }
+    // Wheels turn about their own axle.
+    if m > 88.5 && m < 89.5 {
+        let c = cos(r.w)
+        let s = sin(r.w)
+        q = vec3(p.x, p.y * c + p.z * s, p.z * c - p.y * s)
+    }
+    let w = at.xyz + (r.xyz * q.x + u.xyz * q.y + f * q.z) * at.w
+    let d = (r.xyz * n.x + u.xyz * n.y + f * n.z)
+    place(w, w - go.xyz, d, ink, m, st, vec4(hue.xyz, go.w), e)
+}
+
+// Shadow casters carry just enough to cut leaves from their cards.
+@copy
+struct Cut {
+    @builtin(position)
+    clip: vec4,
+    @location(0)
+    st: vec2,
+    @location(1)
+    m: f32,
+}
+
+fn thrown(p: vec3, st: vec2, m: f32, k: i32, e: Exposure) -> Cut {
+    let q = cast_space(p, k, e)
+    Cut { clip: raster(vec4(q.x, q.y, q.z * 2.0 - 1.0, 1.0)), st: st, m: m }
+}
+
+@gpu(vertex)
+pub fn cast_fixed(@location(0) p: vec3, @location(1) st: vec2, @location(2) n: vec4, @location(3) ink: vec4, @binding(0, 0) @uniform e: Exposure, @binding(0, 1) @uniform s: Pass) -> Cut {
+    let m = n.w * 127.0
+    thrown(p, st + vec2(ink.w * 3.7, ink.w) * if m > 122.5 && m < 123.5 { 2.38095 } else { 0.0 }, m, s.a.x.trunc_i32(), e)
+}
+
+@gpu(vertex)
+pub fn cast_flock(@location(0) p: vec3, @location(1) st: vec2, @location(2) n: vec4, @location(3) ink: vec4, @location(4) at: vec4, @location(5) r: vec4, @location(6) u: vec4, @binding(0, 0) @uniform e: Exposure, @binding(0, 1) @uniform s: Pass) -> Cut {
+    let f = cross(r.xyz, u.xyz)
+    let m = n.w * 127.0
+    let w = at.xyz + (r.xyz * p.x + u.xyz * p.y + f * p.z) * at.w
+    thrown(w, st + vec2(ink.w * 3.7, ink.w) * if m > 122.5 && m < 123.5 { 2.38095 } else { 0.0 }, m, s.a.x.trunc_i32(), e)
+}
+
+@gpu(fragment)
+pub fn occlude(i: Cut, @binding(1, 1) noise: texture2d<f32>, @binding(1, 8) frond: texture2d<f32>, @binding(2, 0) edge: sampler) -> @location(0) vec4 {
+    let f = noise.sample(edge, i.st * 0.42).xyz
+    let g = frond.sample(edge, i.st).w
+    if i.m > 122.5 && i.m < 123.5 && f.x + 0.12 * f.y < 0.485 { discard() }
+    if i.m > 44.5 && i.m < 45.5 && g < 0.42 { discard() }
+    vec4(1.0, 1.0, 1.0, 1.0)
+}
+
+fn look(c: vec3, n: vec3, rough: f32, metal: f32) -> Look {
+    Look { c: c, n: n, rough: rough, metal: metal, glow: 0.0, class: 0.0 }
+}
+
+fn slot(x: f32, half: f32, w: f32) -> f32 {
+    smooth(half + w, half - w, abs(x))
+}
+
+// Bend a normal by the slope of a height sampled at three points.
+fn bump(n: vec3, t: vec3, b: vec3, dx: f32, dy: f32) -> vec3 {
+    (n - t * dx - b * dy).normalize()
+}
+
+// ------------------------------------------------------------------ facades
+@copy
+struct Plan {
+    size: vec2,
+    half: vec2,
+    sill: f32,
+    deep: f32,
+    bars: vec2,
+}
+
+fn plan(k: f32) -> Plan {
+    if k < 100.5 { return Plan { size: vec2(2.5, 3.35), half: vec2(0.56, 0.98), sill: 0.72, deep: 0.13, bars: vec2(1.0, 2.0) } }
+    if k < 101.5 { return Plan { size: vec2(2.8, 3.1), half: vec2(0.82, 0.74), sill: 0.86, deep: 0.16, bars: vec2(2.0, 1.0) } }
+    if k < 102.5 { return Plan { size: vec2(3.2, 3.8), half: vec2(1.12, 1.24), sill: 0.78, deep: 0.27, bars: vec2(4.0, 4.0) } }
+    if k < 103.5 { return Plan { size: vec2(2.7, 3.8), half: vec2(0.68, 1.12), sill: 0.74, deep: 0.33, bars: vec2(1.0, 2.0) } }
+    if k < 104.5 { return Plan { size: vec2(1.9, 3.7), half: vec2(0.66, 1.28), sill: 0.58, deep: 0.42, bars: vec2(1.0, 1.0) } }
+    if k < 105.5 { return Plan { size: vec2(1.5, 3.9), half: vec2(0.715, 1.4), sill: 0.98, deep: 0.04, bars: vec2(1.0, 1.0) } }
+    if k < 106.5 { return Plan { size: vec2(1.6, 3.8), half: vec2(0.785, 0.94), sill: 1.02, deep: 0.12, bars: vec2(1.0, 1.0) } }
+    if k < 107.5 { return Plan { size: vec2(4.6, 4.4), half: vec2(2.02, 1.34), sill: 0.52, deep: 0.3, bars: vec2(3.0, 1.0) } }
+    if k < 108.5 { return Plan { size: vec2(3.9, 3.2), half: vec2(1.46, 1.16), sill: 0.02, deep: 0.24, bars: vec2(1.0, 1.0) } }
+    if k < 109.5 { return Plan { size: vec2(3.0, 6.2), half: vec2(1.36, 2.55), sill: 0.12, deep: 0.35, bars: vec2(2.0, 3.0) } }
+    Plan { size: vec2(5.6, 3.4), half: vec2(0.44, 0.6), sill: 1.1, deep: 0.12, bars: vec2(1.0, 2.0) }
+}
+
+fn accent(seed: f32) -> vec3 {
+    let k = floor(seed * 7.0)
+    if k < 1.0 { return vec3(0.86, 0.84, 0.78) }
+    if k < 2.0 { return vec3(0.92, 0.91, 0.88) }
+    if k < 3.0 { return vec3(0.80, 0.76, 0.66) }
+    if k < 4.0 { return vec3(0.30, 0.34, 0.36) }
+    if k < 5.0 { return vec3(0.90, 0.87, 0.80) }
+    if k < 6.0 { return vec3(0.55, 0.29, 0.22) }
+    vec3(0.88, 0.88, 0.86)
+}
+
+fn cladding(k: f32, q: vec2, fw: f32, tint: vec3, seed: f32, n: vec3, t: vec3, grain: vec3) -> Look {
+    let up = vec3(0.0, 1.0, 0.0)
+    let soft = 0.86 + 0.28 * grain.x
+    let mut s = look(tint * soft, n, 0.82, 0.0)
+    if k < 100.5 {
+        // Lapped redwood siding, repainted every decade or so
+        let y = q.y / 0.145
+        let f = fract(y)
+        let near = smooth(0.09, 0.02, fw)
+        s.c *= 1.0 - near * (0.44 * smooth(0.12, 0.0, f) + 0.07 * hash2(vec2(floor(y), seed * 91.0)))
+        s.n = bump(n, t, up, (grain.y - 0.5) * 0.08, near * (0.16 - 0.5 * smooth(0.1, 0.0, f)))
+        s.rough = 0.62
+        return s
+    }
+    if k > 101.5 && k < 102.5 {
+        let r = q.y / 0.072
+        let row = floor(r)
+        let x = q.x / 0.215 + fract(row * 0.5)
+        let id = vec2(floor(x), row)
+        let f = vec2(fract(x) - 0.5, fract(r) - 0.5)
+        let near = smooth(0.06, 0.012, fw)
+        let mortar = max(smooth(0.445, 0.475, abs(f.x)), smooth(0.36, 0.44, abs(f.y))) * near
+        let h = hash2(id + vec2(seed * 31.0, seed * 17.0))
+        s.c = mix(tint * (0.72 + 0.5 * mix(0.5, h, near)) * soft, vec3(0.42, 0.40, 0.37), mortar * 0.72)
+        s.n = bump(n, t, up, f.x * near * 0.22, f.y * near * 0.22)
+        s.rough = 0.9
+        return s
+    }
+    if k > 102.5 && k < 103.5 {
+        let r = q.y / 0.62
+        let x = q.x / 1.24 + fract(floor(r) * 0.5)
+        let near = smooth(0.12, 0.03, fw)
+        let j = max(smooth(0.485, 0.5, abs(fract(x) - 0.5)), smooth(0.47, 0.5, abs(fract(r) - 0.5))) * near
+        s.c *= (0.93 + 0.12 * hash2(vec2(floor(x), floor(r)))) * (1.0 - j * 0.42)
+        s.rough = 0.74
+        return s
+    }
+    if k > 103.5 && k < 104.5 {
+        s.c *= 0.94 + 0.1 * grain.y
+        s.rough = 0.88
+        return s
+    }
+    s.n = bump(n, t, up, (grain.x - 0.5) * 0.16, (grain.y - 0.5) * 0.16)
+    s
+}
+
+fn room(p: vec2, d: vec3, size: vec2, id: vec2, night: f32) -> vec3 {
+    // Trace a box behind the glass; its walls recede with true parallax.
+    let depth = 4.2
+    let hx = if d.x > 0.0 { (size.x * 0.5 - p.x) / max(d.x, 0.0001) } else { (-size.x * 0.5 - p.x) / min(d.x, -0.0001) }
+    let hy = if d.y > 0.0 { (size.y - p.y) / max(d.y, 0.0001) } else { -p.y / min(d.y, -0.0001) }
+    let hz = depth / max(-d.z, 0.0001)
+    let h = min(hx, min(hy, hz))
+    let q = vec3(p.x, p.y, 0.0) + d * h
+    let v = hash2(id * 1.7 + vec2(3.1, 9.7))
+    let wall = mix(vec3(0.62, 0.55, 0.46), vec3(0.46, 0.53, 0.55), v)
+    let mut c = wall * 0.8
+    if h == hz {
+        let shelf = smooth(0.42, 0.40, abs(fract(q.x * 0.55 + v) - 0.5)) * smooth(0.62, 0.60, q.y / size.y)
+        c = mix(wall, vec3(0.22, 0.15, 0.10) * (0.5 + v), shelf * 0.9)
+    } else if h == hy {
+        c = if d.y > 0.0 { vec3(0.72, 0.71, 0.68) } else { vec3(0.27, 0.19, 0.13) }
+        if d.y > 0.0 { c += vec3(1.9, 1.7, 1.3) * night * smooth(0.36, 0.3, abs(q.x)) * smooth(0.5, 0.42, abs(fract(q.z * 0.5) - 0.5)) }
+    }
+    c * (0.35 + 0.65 * exp(q.z * 0.22))
+}
+
+fn facade(k: f32, st: vec2, sx: vec2, sy: vec2, n: vec3, t: vec3, v: vec3, tint: vec3, seed: f32, high: f32, grain: vec3, e: Exposure) -> Look {
+    let a = plan(k)
+    let id = floor(st)
+    let f = st - id
+    let q = vec2((f.x - 0.5) * a.size.x, f.y * a.size.y)
+    let foot = vec2(abs(sx.x) + abs(sy.x), abs(sx.y) + abs(sy.y))
+    let fw = max(foot.x * a.size.x, foot.y * a.size.y)
+    let tv = vec3(dot(v, t), v.y, max(0.06, dot(v, n)))
+    let night = e.glow.w
+    let trim = if k < 101.5 { accent(seed) } else { tint * 0.86 + all3(0.06) }
+    let mut s = cladding(k, vec2(st.x * a.size.x, st.y * a.size.y), fw, tint, seed, n, t, grain)
+    let mid = a.sill + a.half.y
+    let h = hash2(id + vec2(seed * 57.0, seed * 131.0))
+    let h2 = hash2(id * 1.31 + vec2(seed * 211.0, 7.7))
+    // Party walls keep only the odd bathroom window.
+    if k > 109.5 && (h > 0.3 || id.y < 0.5) {
+        s.c *= 0.82 + 0.3 * grain.y
+        return s
+    }
+    let w = max(0.004, fw * 0.6)
+    let open = slot(q.x, a.half.x, w) * slot(q.y - mid, a.half.y, w)
+    // Casings, sills and floor courses
+    let frame = slot(q.x, a.half.x + 0.15, w) * slot(q.y - mid - 0.03, a.half.y + 0.19, w)
+    if k < 101.5 {
+        s.c = mix(s.c, trim * (0.94 + 0.1 * grain.x), frame)
+        s.rough = mix(s.rough, 0.5, frame)
+        let head = slot(q.x, a.half.x + 0.24, w) * slot(q.y - mid - a.half.y - 0.27, 0.065, w)
+        s.c = mix(s.c, trim, head)
+        let shade = slot(q.x, a.half.x + 0.2, w) * smooth(0.0, -0.18, q.y - mid - a.half.y - 0.2) * step(q.y, mid + a.half.y + 0.2)
+        s.c *= 1.0 - 0.24 * shade * (1.0 - open)
+        if k < 100.5 {
+            let belt = slot(q.y - a.size.y + 0.13, 0.11, w)
+            s.c = mix(s.c, trim * 0.95, belt)
+        }
+    } else if k < 104.5 {
+        let sill = slot(q.x, a.half.x + 0.12, w) * slot(q.y - a.sill + 0.07, 0.07, w)
+        s.c = mix(s.c, vec3(0.56, 0.54, 0.50) * (0.7 + 0.4 * tint.x), sill * (1.0 - open))
+        if k < 102.5 {
+            let lintel = slot(q.x, a.half.x + 0.16, w) * slot(q.y - mid - a.half.y - 0.12, 0.12, w)
+            s.c = mix(s.c, mix(tint * 0.8, vec3(0.55, 0.52, 0.47), step(0.5, fract(seed * 13.0))), lintel)
+        } else {
+            let belt = slot(q.y - 0.1, 0.1, w)
+            s.c *= 1.0 - 0.2 * belt
+        }
+        // Rain streaks below each sill
+        let streak = slot(q.x, a.half.x, 0.12) * smooth(a.sill - 0.75, a.sill, q.y) * step(q.y, a.sill)
+        s.c *= 1.0 - 0.2 * streak * grain.x
+    }
+    if open > 0.001 {
+        let p = q - vec2(tv.x, tv.y) * (a.deep / tv.z)
+        let deep = slot(p.x, a.half.x, w) * slot(p.y - mid, a.half.y, w)
+        // Side of the opening
+        let side = if k > 104.5 && k < 106.5 { vec3(0.05, 0.055, 0.06) } else { trim * 0.62 }
+        let mut g = look(side * (0.55 + 0.45 * smooth(a.half.y, -a.half.y, q.y - mid)), n, 0.6, 0.0)
+        if deep > 0.001 {
+            let u = (p.x / a.half.x * 0.5 + 0.5) * a.bars.x
+            let y = ((p.y - mid) / a.half.y * 0.5 + 0.5) * a.bars.y
+            let bx = abs(fract(u) - 0.5) * 2.0 * a.half.x / a.bars.x
+            let by = abs(fract(y) - 0.5) * 2.0 * a.half.y / a.bars.y
+            let edge = min(a.half.x / a.bars.x - bx, a.half.y / a.bars.y - by)
+            let thick = if k > 104.5 { 0.028 } else if k > 101.5 && k < 102.5 { 0.022 } else { 0.045 }
+            let bar = smooth(thick + w, thick - w, edge)
+            let pane = vec2(floor(u), floor(y)) + id * 7.0
+            let wob = vec2(hash2(pane) - 0.5, hash2(pane + vec2(5.0, 9.0)) - 0.5) * if k > 104.5 && k < 106.5 { 0.022 } else { 0.05 }
+            let m = bump(n, t, vec3(0.0, 1.0, 0.0), wob.x + (grain.x - 0.5) * 0.016, wob.y)
+            let lit = step(0.60 + 0.16 * step(104.5, k), fract(h2 * 7.13 + seed)) * night
+            let mut c = room(p, -tv, a.size, id + vec2(seed * 19.0, 0.0), lit)
+            let mut glow = lit * (0.75 + h * 0.9)
+            let mut gloss = 0.05
+            let mut metal = 0.0
+            if k > 107.5 && k < 108.5 {
+                // Sectional garage door
+                let panel = abs(fract(p.y / 0.58) - 0.5)
+                c = mix(accent(fract(seed * 3.7)), tint, 0.35) * (0.82 - 0.3 * smooth(0.46, 0.5, panel))
+                gloss = 0.5
+                glow = 0.0
+            } else {
+                c = c * mix(0.16, 0.62, lit)
+                c = mix(c, c * vec3(1.35, 1.02, 0.66), lit)
+                if k < 104.5 && h > 0.34 {
+                    // Curtains and roller blinds
+                    let drop = mid + a.half.y * (1.0 - 2.0 * fract(h * 5.3) * 0.86)
+                    let drape = if h > 0.7 { smooth(a.half.x * (0.35 + h2 * 0.4), a.half.x * (0.4 + h2 * 0.4), abs(p.x)) } else { step(drop, p.y) }
+                    let cloth = mix(vec3(0.72, 0.69, 0.62), vec3(0.55, 0.6, 0.62), h2) * (0.8 + 0.2 * sin(p.x * 46.0) * step(0.7, h))
+                    c = mix(c, cloth * mix(0.5, 0.75, lit), drape)
+                    glow *= 1.0 - 0.45 * drape
+                }
+                if k > 104.5 && k < 106.5 {
+                    // Coated office glass. Whole floors share a tone.
+                    let tone = mix(vec3(0.16, 0.25, 0.29), vec3(0.30, 0.31, 0.30), fract(seed * 5.7))
+                    metal = 0.62 * (1.0 - lit * 0.75)
+                    c = mix(tone * (0.8 + 0.4 * h), c, 0.25 + lit * 0.7)
+                    gloss = 0.035
+                } else {
+                    metal = 0.05
+                }
+            }
+            g = look(c, m, gloss, metal)
+            g.glow = glow
+            let rail = if k > 101.5 && k < 102.5 { vec3(0.05, 0.065, 0.06) } else if k > 102.5 { vec3(0.09, 0.09, 0.095) } else { trim * 0.86 }
+            g.c = mix(g.c, rail, bar)
+            g.rough = mix(g.rough, 0.42, bar)
+            g.metal = mix(g.metal, 0.0, bar)
+            g.glow *= 1.0 - bar
+            g.c = mix(side * 0.6, g.c, deep)
+            g.glow *= deep
+        }
+        s.c = mix(s.c, g.c, open)
+        s.n = mix(s.n, g.n, open)
+        s.rough = mix(s.rough, g.rough, open)
+        s.metal = mix(s.metal, g.metal, open)
+        s.glow = g.glow * open
+    }
+    if k > 104.5 && k < 106.5 {
+        // Spandrel band between storeys
+        let band = 1.0 - open
+        let dark = mix(tint, vec3(0.13, 0.15, 0.16), step(k, 105.5) * 0.72)
+        s.c = mix(s.c, dark, band)
+        s.rough = mix(s.rough, if k < 105.5 { 0.16 } else { 0.6 }, band)
+        s.metal = mix(s.metal, if k < 105.5 { 0.3 } else { 0.0 }, band)
+    }
+    // Distant cells converge on their average before they can shimmer.
+    let far = smooth(0.34, 0.95, max(foot.x, foot.y))
+    if far > 0.0 {
+        let cover = 4.0 * a.half.x * a.half.y / (a.size.x * a.size.y)
+        let coat = k > 104.5 && k < 106.5
+        let pane = if coat { mix(vec3(0.16, 0.25, 0.29), vec3(0.30, 0.31, 0.30), fract(seed * 5.7)) } else { vec3(0.10, 0.105, 0.11) }
+        s.c = mix(s.c, mix(tint * 0.92, pane, cover), far)
+        s.rough = mix(s.rough, if coat { 0.09 } else { 0.42 }, far)
+        s.metal = mix(s.metal, if coat { 0.5 } else { 0.06 }, far)
+        s.glow = mix(s.glow, night * cover * 0.26, far)
+        s.c = mix(s.c, s.c * vec3(2.2, 1.7, 1.05), far * night * cover)
+        s.n = mix(s.n, n, far)
+    }
+    s
+}
+
+// ---------------------------------------------------------------- pavements
+
+fn cobbles(p: vec2, fw: f32) -> vec2 {
+    let r = p.y / 0.11
+    let x = p.x / 0.22 + fract(floor(r) * 0.5)
+    let j = max(smooth(0.44, 0.49, abs(fract(x) - 0.5)), smooth(0.4, 0.48, abs(fract(r) - 0.5)))
+    vec2(j * smooth(0.08, 0.02, fw), hash2(vec2(floor(x), floor(r))))
+}
+
+fn paint(c: vec3, white: vec3, k: f32, wear: f32) -> vec3 {
+    mix(c, white, k * smooth(0.12, 0.38, wear))
+}
+
+// Lateral metres from the crown, metres along the block, half width, kind.
+fn carriageway(st: vec2, half: f32, kind: f32, base: vec3, wear: f32, fw: f32) -> vec4 {
+    let x = st.x
+    let a = abs(x)
+    let y = st.y
+    let w = max(0.012, fw * 0.6)
+    let yellow = vec3(0.78, 0.47, 0.05)
+    let white = vec3(0.74, 0.74, 0.71)
+    let mut c = base
+    let mut rail = 0.0
+    // Tyres polish two bands per lane and drip oil between them.
+    let lane = if half > 8.0 { 3.3 } else { 3.0 }
+    let l = abs(fract(a / lane) - 0.5) * lane
+    c *= 1.0 - 0.13 * smooth(0.5, 0.0, abs(l - 0.78)) + 0.05 * smooth(0.4, 0.0, l)
+    c *= 1.0 - 0.17 * smooth(half - 2.4, half - 0.6, a)
+    if kind < 0.5 {
+        // Residential street, no centre line
+    } else if kind < 1.5 || kind > 1.5 && kind < 2.5 {
+        c = paint(c, yellow, slot(a - 0.17, 0.055, w), wear)
+    }
+    if kind > 1.5 && kind < 2.5 {
+        c = paint(c, white, slot(a - 3.35, 0.055, w) * step(fract(y / 9.0), 0.33), wear)
+    }
+    if kind > 2.5 && kind < 3.5 {
+        // Cable car: two gauges, each with a conduit slot
+        let g = abs(a - 1.72)
+        let steel = max(slot(g - 0.533, 0.035, w), slot(g, 0.012, w))
+        let bed = slot(g, 0.86, 0.05)
+        c = mix(c, vec3(0.30, 0.295, 0.28) * (0.75 + 0.5 * wear), bed * 0.55)
+        c = mix(c, vec3(0.42, 0.42, 0.43), steel)
+        rail = steel
+    }
+    if kind > 3.5 && kind < 4.5 {
+        // Market Street: red transit lanes with streetcar rails
+        let red = slot(a - 1.75, 1.6, w)
+        c = mix(c, vec3(0.42, 0.085, 0.062) * (0.6 + 0.8 * wear), red * 0.72)
+        let g = abs(a - 1.75)
+        rail = slot(g - 0.7175, 0.035, w)
+        c = mix(c, vec3(0.42, 0.42, 0.43), rail)
+        c = paint(c, white, slot(a - 3.5, 0.06, w), wear)
+        c = paint(c, white, slot(a - 7.1, 0.055, w) * step(fract(y / 9.0), 0.33), wear)
+    }
+    if kind > 4.5 && kind < 5.5 {
+        c = paint(c, yellow, slot(x, 0.055, w) * step(fract(y / 9.0), 0.4), wear)
+        c = paint(c, white, slot(a - half + 0.4, 0.055, w), wear)
+    }
+    if kind > 5.5 && kind < 6.5 {
+        // Bridge deck: six narrow lanes and a moveable median
+        c = paint(c, white, slot(abs(fract(a / 3.0 + 0.5) - 0.5) * 3.0, 0.05, w) * step(fract(y / 9.0), 0.33) * step(1.0, a) * step(a, 7.5), wear)
+        c = paint(c, yellow, slot(a - 0.2, 0.06, w), wear)
+    }
+    if kind < 4.5 && half < 12.0 {
+        // Kerbside parking bays
+        let edge = slot(a - half + 2.35, 0.045, w) * if kind > 3.5 { 0.0 } else { 1.0 }
+        let tick = slot((fract(y / 6.1) - 0.5) * 6.1, 0.05, w) * step(half - 2.35, a) * step(a, half - 1.9)
+        c = paint(c, white, max(edge * step(0.5, kind), tick) * 0.8, wear)
+    }
+    if kind < 5.5 {
+        // Concrete gutter pan
+        let pan = step(half - 0.42, a)
+        c = mix(c, vec3(0.29, 0.285, 0.27) * (0.65 + 0.6 * wear), pan * 0.85)
+    }
+    vec4(c, rail)
+}
+
+fn quarter(k: f32) -> vec2 {
+    vec2(fract(k * 0.5), floor(k * 0.5) * 0.5)
+}
+
+@gpu(fragment)
+pub fn surface(i: Beam, @binding(0, 0) @uniform e: Exposure, @binding(1, 0) atlas: texture2d<f32>, @binding(1, 1) noise: texture2d<f32>, @binding(1, 2) homes: texture2d<f32>, @binding(1, 3) downtown: texture2d<f32>, @binding(1, 4) shops: texture2d<f32>, @binding(1, 5) coupe: texture2d<f32>, @binding(1, 6) courier: texture2d<f32>, @binding(1, 7) retail: texture2d<f32>, @binding(1, 8) frond: texture2d<f32>, @binding(1, 9) swatch: texture2d<f32>, @binding(1, 10) locals: texture2d<f32>, @binding(1, 11) stock: texture2d<f32>, @binding(1, 12) asphalt: texture2d<f32>, @binding(2, 0) edge: sampler) -> Film {
+    let p = i.world
+    let d3 = e.eye.xyz - p
+    let d = d3.len()
+    let v = d3 / d
+    let m = floor(i.kind.x + 0.5)
+    let mut n = i.normal.normalize()
+    if dot(n, v) < 0.0 && m != 99.0 { n = -n }
+    let flat = abs(n.y) > 0.55
+    let up = vec3(0.0, 1.0, 0.0)
+    let t = if flat { vec3(1.0, 0.0, 0.0) } else { cross(up, n).normalize() }
+    let q = if flat { p.xz } else { vec2(dot(p, t), p.y) }
+    let sx = dpdx(i.st)
+    let sy = dpdy(i.st)
+    let grain = noise.sample(edge, q * 0.13).xyz
+    let broad = noise.sample(edge, q * 0.017).xyz
+    let tar = asphalt.sample(edge, p.xz * 0.21).xyz
+    let px = d * e.view.w * 1.6
+    let night = e.glow.w
+    let seed = i.ink.w
+    let tint = lin(i.ink.xyz)
+    let mut s = look(tint * (0.92 + 0.16 * grain.x), n, 0.78, 0.0)
+    if m >= 100.0 && m < 111.0 {
+        s = facade(m, i.st, sx, sy, n, t, v, tint, seed, p.y, grain, e)
+        s.c *= 0.86 + 0.28 * broad.x
+        s.c *= 0.78 + 0.22 * smooth(0.0, 0.75, i.st.y + grain.x * 0.3)
+    } else if m == 90.0 || m == 92.0 || m == 91.0 {
+        // Asphalt: aggregate, patches, sealed cracks, manholes
+        let blotch = broad.x * 0.6 + grain.x * 0.4
+        let mut base = lin(tar) * (0.92 + 0.62 * blotch) * vec3(1.0, 0.99, 0.965)
+        let patch = floor(q / vec2(5.3, 7.9) + all3(broad.y * 1.7).xy)
+        base *= 0.86 + 0.26 * hash2(patch)
+        let mut rough = 0.86 - 0.1 * tar.x
+        let mut wear = tar.x * 0.62 + grain.y * 0.42
+        let mut rail = 0.0
+        if m == 90.0 {
+            let r = carriageway(i.st, i.ink.x * 16.0, i.ink.y * 16.0, base, wear, px)
+            base = r.xyz
+            rail = r.w
+            let hole = vec2(fract(i.st.y / 37.0) - 0.5, 0.0) * 37.0
+            let lid = vec2(hole.x, abs(i.st.x) - 1.55).len()
+            if lid < 0.4 {
+                base = vec3(0.075, 0.07, 0.066) * (0.7 + 0.6 * step(0.5, fract(lid * 9.0)))
+                rail = 0.7
+            }
+        } else if m == 91.0 {
+            // Continental crosswalk ahead of a stop bar
+            let x = i.st.x
+            let y = i.st.y
+            let w = max(0.012, px * 0.6)
+            let bar = slot((fract(x / 1.22) - 0.5) * 1.22, 0.31, w) * slot(y - 2.05, 1.45, w)
+            let stop = slot(y - 4.6, 0.2, w) * step(0.1, seed) * step(0.25, x)
+            base = paint(base, vec3(0.72, 0.72, 0.69), max(bar, stop), wear)
+        }
+        n = bump(n, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), (tar.x - 0.4) * 0.12, (grain.y - 0.5) * 0.05)
+        // Standing water collects where the surface dips.
+        let dip = smooth(0.52, 0.30, broad.x * 0.55 + grain.x * 0.45)
+        let wet = e.mood.x * (0.45 + 0.55 * dip)
+        base *= 1.0 - 0.5 * wet
+        rough = mix(rough, 0.07 + 0.22 * (1.0 - dip), wet)
+        n = mix(n, up, wet * dip).normalize()
+        s = look(base, n, mix(rough, 0.28, rail), rail * 0.75)
+    } else if m == 93.0 || m == 94.0 || m == 98.0 {
+        let near = smooth(0.09, 0.01, px)
+        let mut c = vec3(0.36, 0.352, 0.33) * (0.62 + 0.55 * tar.x + 0.22 * grain.x) * (0.83 + 0.3 * broad.x)
+        if m == 93.0 {
+            let g = i.st / 1.52
+            let f = abs(fract(g) - vec2(0.5, 0.5))
+            let joint = smooth(0.487, 0.4985, max(f.x, f.y))
+            c *= (0.93 + 0.12 * hash2(floor(g))) * (1.0 - 0.5 * joint * near)
+            // Gum, leaves and drips
+            let spot = noise.sample_level(edge, p.xz * 0.71, 0.0).z
+            c *= 1.0 - 0.34 * smooth(0.13, 0.06, spot) * near
+        } else if m == 98.0 {
+            let b = cobbles(p.xz, px)
+            c = mix(vec3(0.34, 0.145, 0.095), vec3(0.24, 0.12, 0.09), b.y) * (0.75 + 0.5 * grain.x)
+            c = mix(c, vec3(0.3, 0.28, 0.25), b.x * 0.7)
+        } else {
+            c *= 0.9 * tint
+        }
+        let dip = smooth(0.5, 0.32, broad.x * 0.5 + grain.x * 0.5)
+        let wet = e.mood.x * (0.4 + 0.6 * dip)
+        n = bump(n, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), (grain.x - 0.5) * 0.07, (grain.y - 0.5) * 0.07)
+        s = look(c * (1.0 - 0.42 * wet), mix(n, up, wet * dip * step(0.5, n.y)).normalize(), mix(0.84, 0.13 + 0.2 * (1.0 - dip), wet), 0.0)
+    } else if m == 95.0 || m == 96.0 || m == 97.0 {
+        let steep = smooth(0.90, 0.72, n.y)
+        let a = noise.sample_level(edge, p.xz * 0.9, clamp(log2(px * 40.0), 0.0, 6.0)).xyz
+        let dry = smooth(0.42, 0.62, broad.x + 0.12 * grain.x)
+        let mut c = mix(vec3(0.052, 0.098, 0.022), vec3(0.165, 0.145, 0.058), dry * tint.x) * (0.5 + 1.0 * a.x) * (0.8 + 0.4 * grain.y)
+        c = mix(c, vec3(0.17, 0.125, 0.085) * (0.55 + 0.7 * grain.x), steep)
+        let mut rough = 0.94
+        if m == 96.0 {
+            c = vec3(0.47, 0.385, 0.265) * (0.80 + 0.26 * grain.x + 0.1 * a.y)
+            let wash = smooth(1.35, 0.35, p.y + grain.x * 0.5)
+            c *= 1.0 - 0.55 * wash
+            rough = mix(0.93, 0.22, wash)
+        }
+        if m == 97.0 { c = vec3(0.19, 0.175, 0.155) * (0.45 + 0.9 * a.x) * (0.7 + 0.6 * grain.z) }
+        n = bump(n, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), (a.x - 0.5) * 0.42, (a.y - 0.5) * 0.42)
+        s = look(c * (1.0 - 0.3 * e.mood.x), n, mix(rough, 0.5, e.mood.x * 0.5), 0.0)
+        s.class = if m == 95.0 { 2.0 } else { 0.0 }
+    } else if m == 99.0 {
+        // Three bands of swell plus wind ripple, foam near the shore
+        let w = e.eye.w
+        let r1 = noise.sample_level(edge, p.xz * 0.0103 + vec2(w * 0.0065, w * 0.0021), clamp(log2(px * 2.4), 0.0, 7.0)).xy - vec2(0.5, 0.5)
+        let r2 = noise.sample_level(edge, p.xz * vec2(0.047, 0.031) + vec2(-w * 0.011, w * 0.0172), clamp(log2(px * 9.0), 0.0, 7.0)).xy - vec2(0.5, 0.5)
+        let r3 = noise.sample_level(edge, p.xz * 0.21 + vec2(w * 0.031, -w * 0.026), clamp(log2(px * 40.0), 0.0, 7.0)).xy - vec2(0.5, 0.5)
+        let bend = r1 * 0.24 + r2 * 0.36 + r3 * 0.2
+        let calm = 1.0 / (1.0 + d * 0.0022)
+        let deep = mix(vec3(0.006, 0.028, 0.034), vec3(0.012, 0.055, 0.052), sat(broad.x))
+        let crest = smooth(0.23, 0.36, r1.x + r2.x * 0.9 + r3.y * 0.5) * calm
+        s = look(mix(deep, vec3(0.62, 0.66, 0.66), crest * 0.7), vec3(bend.x * calm, 1.0, bend.y * calm).normalize(), mix(0.055 + 0.13 * (1.0 - calm), 0.7, crest), 0.0)
+        s.class = 1.0
+    } else if m == 123.0 || m == 125.0 {
+        // Leaf clusters cut from noise, thin enough to pass sunlight
+        let f = noise.sample_grad(edge, i.st * 0.42 + vec2(seed * 3.7, seed), sx * 0.42, sy * 0.42).xyz
+        if m == 123.0 && f.x + 0.12 * f.y < 0.485 - 0.05 * smooth(20.0, 90.0, d) { discard() }
+        let hue = mix(tint, tint * vec3(1.55, 1.25, 0.75), f.y) * i.tag.xyz
+        s = look(hue * (0.45 + 0.95 * f.x), (n + (f - all3(0.5)) * 0.9).normalize(), 0.62, 0.0)
+        s.class = 2.0
+    } else if m == 124.0 {
+        let b = noise.sample_grad(edge, vec2(i.st.x * 0.6, i.st.y * 0.13), sx * vec2(0.6, 0.13), sy * vec2(0.6, 0.13)).xyz
+        s = look(tint * (0.45 + 0.95 * b.x), bump(n, t, up, (b.x - 0.5) * 0.7, 0.0), 0.92, 0.0)
+    } else if m == 45.0 {
+        let f = frond.sample_grad(edge, i.st, sx, sy)
+        if f.w < 0.42 { discard() }
+        s = look(lin(f.xyz) * vec3(0.62, 0.72, 0.5), n, 0.5, 0.0)
+        s.class = 2.0
+    } else if m >= 12.0 && m <= 15.0 {
+        // Photographed facades. Dark glass inside the known openings reflects.
+        let uv = (i.st - vec2(0.5, 0.5)) * 0.99 + vec2(0.5, 0.5)
+        let at = quarter(m - 12.0) + uv * 0.487 + vec2(0.006, 0.006)
+        let scan = lin(homes.sample_grad(edge, at, sx * 0.482, sy * 0.482).xyz)
+        let y = luma(scan)
+        let chroma = max(scan.x, max(scan.y, scan.z)) - min(scan.x, min(scan.y, scan.z))
+        let x = abs(uv.x - 0.5)
+        let side = if m < 12.5 { 0.283 } else if m < 13.5 { 0.319 } else if m < 14.5 { 0.306 } else { 0.333 }
+        let a = if m < 13.5 { abs(x - side) } else { min(x, abs(x - side)) }
+        let row = if m < 13.5 { min(abs(uv.y - 0.216), abs(uv.y - 0.535)) } else { min(abs(uv.y - 0.209), abs(uv.y - 0.497)) }
+        let glass = smooth(0.088, 0.08, a) * smooth(0.098, 0.09, row) * smooth(0.2, 0.09, y)
+        // Repaint only the timber; trim and masonry keep their own tone.
+        let body = sat(chroma * 9.0 + smooth(0.62, 0.3, y) * 0.75) * (1.0 - glass)
+        let coat = if m > 13.5 { mix(all3(1.0), tint * 1.7, 0.42) } else { mix(all3(1.0), tint * 2.1, body * 0.86) }
+        let id = floor(uv * vec2(3.0, 3.0))
+        let lit = step(0.56, hash2(id + vec2(seed * 97.0, seed * 31.0))) * night
+        s = look(scan * coat * 1.12, bump(n, t, up, (grain.x - 0.5) * 0.06, 0.0), mix(0.74, 0.06, glass), 0.0)
+        s.c = mix(s.c, vec3(0.86, 0.57, 0.26) * (0.45 + y * 3.0), glass * lit)
+        s.glow = glass * lit * 1.5
+        s.metal = glass * 0.12 * (1.0 - lit)
+    } else if m >= 53.0 && m <= 56.0 {
+        let uv = vec2(i.st.x, (clamp(i.st.y, 0.006, 0.994) + m - 53.0) * 0.25)
+        let scan = lin(shops.sample_grad(edge, uv, sx * vec2(1.0, 0.25), sy * vec2(1.0, 0.25)).xyz)
+        let pane = smooth(0.24, 0.27, i.st.y) * smooth(0.90, 0.86, i.st.y) * smooth(0.455, 0.43, abs(i.st.x - 0.5))
+        s = look(scan * 1.1, n, mix(0.5, 0.05, pane), pane * 0.1)
+        s.glow = pane * (0.16 + 1.25 * night) + 0.5 * night * smooth(0.22, 0.2, i.st.y) * smooth(0.12, 0.4, luma(scan))
+    } else if m >= 64.0 && m <= 67.0 {
+        let k = m - 64.0
+        let uv = fract(i.st)
+        let scan = lin(downtown.sample_grad(edge, quarter(k) + uv * vec2(0.492, 0.488) + vec2(0.004, 0.004), sx * 0.49, sy * 0.49).xyz)
+        let y = luma(scan)
+        let glass = if m == 64.0 { 0.8 } else if m == 67.0 { 0.0 } else { smooth(0.13, 0.05, y) }
+        let lit = step(0.72, hash2(floor(i.st * vec2(10.0, 9.0)) + vec2(seed * 91.0, 3.0))) * night
+        let wob = hash2(floor(i.st * vec2(10.0, 9.0)) + vec2(9.0, seed)) - 0.5
+        s = look(scan * mix(all3(1.0), tint * 1.5, 0.5), bump(n, t, up, wob * 0.03 * glass, 0.0), mix(0.72, 0.05, glass), glass * 0.45)
+        s.c = mix(s.c, vec3(0.92, 0.72, 0.42), lit * glass * 0.7)
+        s.glow = lit * glass * 1.2
+        if m == 67.0 { s = look(scan * 1.05, n, mix(0.9, 0.25, e.mood.x), 0.0) }
+    } else if m >= 16.0 && m <= 19.0 {
+        let scan = lin(coupe.sample_grad(edge, i.st, sx, sy).xyz)
+        let y = luma(scan)
+        let red = smooth(0.05, 0.22, scan.x - scan.y)
+        let white = smooth(0.42, 0.7, y)
+        let body = smooth(0.012, 0.04, y) * (1.0 - red) * (1.0 - white)
+        if m == 19.0 {
+            s = look(scan * 1.25 + all3(0.004), n, 0.32, 0.55)
+        } else {
+            // Lift the reflected studio out of the photograph, keep its form.
+            let form = 0.55 + 0.45 * smooth(0.0, 0.12, y)
+            let hue = lin(i.tag.xyz)
+            s = look(mix(scan * 1.2, hue * form + scan * 0.35, body), n, 0.17, 0.28 * body)
+            s.class = 4.0 * body
+            s.glow = red * (0.5 + 1.3 * night + 7.0 * step(0.5, i.tag.w)) + white * night * 5.0 * step(0.0, i.tag.w)
+        }
+    } else if m == 81.0 {
+        let flake = noise.sample_level(edge, i.st * 3.1, clamp(log2(px * 90.0), 0.0, 7.0)).w - 0.5
+        s = look(lin(i.tag.xyz), n, 0.2, 0.32)
+        s.c *= 1.0 + flake * 0.16
+        s.c *= 1.0 - 0.32 * smooth(0.46, 0.3, i.st.y + grain.x * 0.12)
+        s.class = 4.0
+    } else if m >= 82.0 && m <= 88.0 {
+        // Lamps and beacons driven by the instance state
+        let state = i.tag.w
+        let clear = 0.5 + 0.5 * step(0.5, fract(i.st.x * 9.0))
+        if m == 82.0 { s = look(vec3(0.82, 0.86, 0.9) * (0.65 + 0.35 * clear), n, 0.08, 0.3) s.glow = night * 9.0 + 0.35 }
+        if m == 83.0 { s = look(vec3(0.62, 0.018, 0.012) * (0.6 + 0.4 * clear), n, 0.12, 0.1) s.glow = night * 1.3 + 7.0 * step(0.5, state) }
+        if m == 84.0 { s = look(vec3(0.85, 0.32, 0.03), n, 0.2, 0.0) s.glow = night * 1.1 }
+        let flash = step(0.0, sin(e.eye.w * 19.0)) * step(0.2, abs(fract(e.eye.w * 1.55) - 0.5) + 0.05)
+        if m == 85.0 { s = look(vec3(0.9, 0.02, 0.03), n, 0.1, 0.0) s.glow = 22.0 * flash * step(0.25, fract(state + 0.01)) + 0.1 }
+        if m == 86.0 { s = look(vec3(0.03, 0.10, 0.95), n, 0.1, 0.0) s.glow = 30.0 * (1.0 - flash) * step(0.25, fract(state + 0.01)) + 0.1 }
+        if m == 87.0 { s = look(vec3(0.95, 0.62, 0.08), n, 0.3, 0.0) s.glow = 0.4 + night * 2.4 }
+        if m == 88.0 { s = look(vec3(0.95, 0.93, 0.88), n, 0.3, 0.0) s.glow = 0.12 + night * 2.2 }
+    } else if m == 89.0 {
+        s = look(vec3(0.022, 0.021, 0.022), n, 0.72, 0.0)
+        let r = i.st.len()
+        if i.st.x > -1.5 && r < 1.0 {
+            let a = atan2(i.st.y, i.st.x)
+            let spoke = smooth(0.36, 0.46, abs(fract(a * 0.79577 + 0.5) - 0.5) + 0.12 * r)
+            let rim = max(smooth(0.86, 0.9, r), smooth(0.24, 0.2, r))
+            let solid = max(1.0 - spoke, rim)
+            s = look(mix(vec3(0.015, 0.015, 0.016), vec3(0.46, 0.47, 0.49), solid), bump(n, t, up, (fract(a * 0.79577 + 0.5) - 0.5) * 0.5, 0.0), 0.3, 0.85 * solid)
+        }
+    } else if m >= 70.0 && m < 76.0 {
+        // Signals: tag.w is 0 green, 1 amber, 2 red for this face
+        let lens = m - 70.0
+        let want = 2.0 - i.tag.w
+        let r = i.st.len()
+        let hue = if lens < 0.5 { vec3(0.95, 0.03, 0.015) } else if lens < 1.5 { vec3(0.98, 0.46, 0.02) } else { vec3(0.03, 0.85, 0.42) }
+        let on = step(abs(2.0 - lens - want), 0.5)
+        s = look(mix(hue * 0.10, hue, on) * step(r, 1.0), n, 0.3, 0.0)
+        s.glow = on * (7.0 + 5.0 * night) * step(r, 1.0)
+    } else if m == 40.0 || m >= 57.0 && m < 63.0 {
+        let k = m - 57.0
+        let mut c = vec3(0.0, 0.0, 0.0)
+        if m == 40.0 {
+            c = lin(courier.sample_grad(edge, i.st, sx, sy).xyz)
+        } else {
+            let at = vec2(i.st.x * 0.653 + fract(k * 0.5), i.st.y * 0.977)
+            c = lin(locals.sample_grad(edge, at, sx * vec2(0.653, 0.977), sy * vec2(0.653, 0.977)).xyz)
+            if k > 3.5 { c = c.yzx } else if k > 1.5 { c = c.zyx }
+        }
+        s = look(c * tint * 1.12, bump(n, t, up, (grain.x - 0.5) * 0.1, (grain.y - 0.5) * 0.1), 0.8, 0.0)
+        s.class = 3.0
+    } else if m >= 20.0 && m < 40.0 {
+        let uv = (i.st - vec2(0.5, 0.5)) * 0.995 + vec2(0.5, 0.5)
+        let sign = lin(atlas.sample_grad(edge, vec2(uv.x, (uv.y + m - 20.0) / 19.0), sx * vec2(1.0, 0.05263), sy * vec2(1.0, 0.05263)).xyz)
+        s = look(sign, n, 0.42, 0.0)
+        s.glow = 0.15 + night * 1.1
+    } else if m >= 41.0 && m <= 44.0 {
+        s = look(lin(retail.sample_grad(edge, quarter(m - 41.0) + fract(i.st) * 0.494 + vec2(0.003, 0.003), sx * 0.494, sy * 0.494).xyz), n, 0.55, 0.0)
+    } else if m >= 76.0 && m < 80.0 {
+        s = look(lin(stock.sample_grad(edge, quarter(m - 76.0) + fract(i.st) * 0.494 + vec2(0.003, 0.003), sx * 0.494, sy * 0.494).xyz), n, 0.55, 0.0)
+    } else if m >= 47.0 && m <= 50.0 || m == 52.0 {
+        let k = if m == 48.0 { 0.0 } else if m == 50.0 || m == 47.0 { 1.0 } else if m == 52.0 { 3.0 } else { 2.0 }
+        let at = if m == 47.0 { fract(vec2(q.x * 0.31, q.y * 0.92 + floor(q.y / 0.34) * 0.3)) } else { fract(i.st) }
+        let w = lin(swatch.sample_level(edge, quarter(k) + vec2(0.008, 0.008) + at * 0.484, clamp(log2(px * 420.0), 0.0, 6.0)).xyz)
+        let y = luma(w)
+        s = look(tint * (0.35 + 5.0 * y), n, 0.38 - 0.5 * y, 0.85)
+        if m == 50.0 || m == 47.0 { s = look(w * 1.3 * mix(all3(1.0), tint, 0.3), n, 0.42, 0.0) }
+        if m == 49.0 || m == 52.0 { s = look(tint * (0.5 + 7.0 * y), n, 0.62, 0.0) }
+    } else if m == 4.0 {
+        s = look(tint, n, 0.22, 0.05)
+        s.class = 4.0
+    } else if m == 5.0 {
+        s = look(vec3(0.012, 0.014, 0.016), n, 0.03, 0.12)
+    } else if m == 6.0 {
+        s = look(vec3(0.72, 0.72, 0.73), n, 0.12, 1.0)
+    } else if m == 7.0 {
+        s = look(tint, n, 0.5, 0.0)
+        s.glow = 1.6 + night * 2.0
+    } else if m == 8.0 {
+        s = look(tint, n, 0.4, 0.0)
+        s.glow = night * 16.0 + 0.05
+    } else if m == 46.0 {
+        let g = abs(fract(p.xz * 1.48) - vec2(0.5, 0.5))
+        s = look(tint * (0.85 + 0.2 * tar.x) * (1.0 - 0.45 * smooth(0.483, 0.498, max(g.x, g.y))), n, 0.3, 0.0)
+    } else if m == 112.0 {
+        let w = sin(q.x * 38.0) * smooth(0.12, 0.03, px)
+        s = look(tint * (0.8 + 0.12 * w) * (0.75 + 0.5 * broad.x), bump(n, t, up, w * 0.3, 0.0), 0.5, 0.35)
+    } else if m == 113.0 {
+        // International orange
+        let rivet = smooth(0.07, 0.05, (fract(q / 0.4) - vec2(0.5, 0.5)).len()) * smooth(0.06, 0.02, px)
+        s = look(vec3(0.43, 0.058, 0.026) * (0.78 + 0.34 * grain.x) * (0.85 + 0.25 * broad.x), bump(n, t, up, rivet * 0.2, 0.0), 0.5, 0.0)
+    } else if m == 114.0 {
+        let j = max(smooth(0.485, 0.5, abs(fract(q.x / 1.7 + 0.5 * step(0.5, fract(q.y / 1.7))) - 0.5)), smooth(0.482, 0.5, abs(fract(q.y / 0.85) - 0.5)))
+        s = look(tint * (0.82 + 0.3 * grain.x) * (1.0 - 0.3 * j * smooth(0.1, 0.02, px)), n, 0.6, 0.0)
+    } else if m == 120.0 {
+        s = look(tint * (0.55 + 0.6 * tar.x + 0.3 * grain.x) * (0.75 + 0.45 * broad.x), n, mix(0.92, 0.2, e.mood.x * smooth(0.5, 0.35, broad.x)), 0.0)
+    } else if m == 121.0 || m == 122.0 {
+        let g = vec2(i.st.x / 0.28, i.st.y / 0.24)
+        let row = floor(g.y)
+        let id = vec2(floor(g.x + 0.5 * fract(row * 0.5) * 2.0), row)
+        let f = fract(g.y)
+        let near = smooth(0.12, 0.03, px)
+        let curl = if m == 122.0 { sin(g.x * 6.2831853) * 0.5 * near } else { 0.0 }
+        s = look(tint * (0.7 + 0.5 * hash2(id)) * (1.0 - 0.4 * near * smooth(0.16, 0.0, f)), bump(n, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), curl * 0.7, 0.1), 0.84, 0.0)
+    } else if m == 126.0 {
+        // Chain link and picket rails
+        let a = fract((i.st.x + i.st.y) * 7.0)
+        let b = fract((i.st.x - i.st.y) * 7.0)
+        let keep = max(step(abs(a - 0.5), 0.07 + px * 1.4), step(abs(b - 0.5), 0.07 + px * 1.4))
+        if keep < 0.5 { discard() }
+        s = look(tint, n, 0.45, 0.6)
+    }
+    if m < 81.0 && m > 88.5 || m != 7.0 && s.class < 0.5 && e.mood.x > 0.0 && m != 99.0 && m < 90.0 {
+        s.c *= 1.0 - 0.2 * e.mood.x
+        s.rough = mix(s.rough, max(0.2, s.rough * 0.55), e.mood.x)
+    }
+    let a = i.now.xy / max(0.05, i.now.z)
+    let b = i.was.xy / max(0.05, i.was.z)
+    Film { base: vec4(sqrt(clamp(s.c, all3(0.0), all3(1.0))), sat(s.metal)), shape: vec4(s.n, clamp(s.rough, 0.02, 1.0)), extra: vec4((a - b) * 0.5, s.glow, s.class) }
+}

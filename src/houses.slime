@@ -1,0 +1,359 @@
+// Buildings. Footprints come from the lots; the district sets the style.
+@copy
+struct Style {
+    wall: f32,
+    base: f32,
+    photo: i32,
+    tint: i32,
+    lift: f32,
+    storey: f32,
+    roof: i32,
+    parapet: f32,
+}
+
+fn house_paint(i: i32) -> i32 {
+    match i % 18 {
+        0 => 0xd9cfb8, 1 => 0x8fa7b0, 2 => 0xc9a27e, 3 => 0xa8b59a, 4 => 0xd8b7a4, 5 => 0x6f8794, 6 => 0xe3dccb, 7 => 0xb98d78,
+        8 => 0xc4c1b4, 9 => 0x7c8f7a, 10 => 0xd6c08d, 11 => 0x9c7f8e, 12 => 0xb7c4c9, 13 => 0x5f6d78, 14 => 0xe6d3b0, 15 => 0xa65f4d,
+        16 => 0xcfd4cc, _ => 0x87969c,
+    }
+}
+
+fn stucco_paint(i: i32) -> i32 {
+    match i % 12 {
+        0 => 0xe8e0cf, 1 => 0xd9c7b0, 2 => 0xe5cbb8, 3 => 0xc7d2ce, 4 => 0xefe9dc, 5 => 0xd3b89a, 6 => 0xdfd9c6, 7 => 0xc9b8a8,
+        8 => 0xbfcad0, 9 => 0xe7d9a9, 10 => 0xd8d8d2, _ => 0xc99f86,
+    }
+}
+
+fn brick_paint(i: i32) -> i32 {
+    match i % 7 {
+        0 => 0x9a5a45, 1 => 0x84483a, 2 => 0xa97058, 3 => 0x7b5245, 4 => 0xb08868, 5 => 0x6e3f36, _ => 0x93614c,
+    }
+}
+
+fn stone_paint(i: i32) -> i32 {
+    match i % 8 {
+        0 => 0xd3c8b2, 1 => 0xc4b9a4, 2 => 0xdcd6c8, 3 => 0xb7ab97, 4 => 0xcabfb0, 5 => 0xa99c8a, 6 => 0xd8ccb8, _ => 0xbdb8ae,
+    }
+}
+
+fn style_of(l: Lot) -> Style {
+    let r = rand(l.seed * 3 + 1)
+    let q = rand(l.seed * 5 + 2)
+    let pick = (rand(l.seed * 11 + 7) * 36.0).trunc_i32()
+    let mut s = Style { wall: 101.0, base: 108.0, photo: -1, tint: stucco_paint(pick), lift: 3.2, storey: 3.1, roof: 0, parapet: 0.7 }
+    let f = l.floors
+    let k = l.zone
+    if k == FINANCIAL || k == TRANSBAY {
+        s.base = 109.0
+        s.lift = 6.2
+        s.storey = 3.85
+        s.parapet = 1.2
+        if k == TRANSBAY && r < 0.72 || k == FINANCIAL && r < 0.34 && f > 11 {
+            s.wall = 105.0
+            s.tint = if q < 0.4 { 0x6d7f86 } else if q < 0.7 { 0x8b949a } else { 0x55616a }
+        } else if r < 0.44 {
+            s.wall = 106.0
+            s.tint = if q < 0.5 { 0x8a7a69 } else { 0xb9b2a6 }
+        } else if r < 0.62 {
+            s.wall = 104.0
+            s.tint = if q < 0.5 { 0xd4ccbd } else { 0xa9a398 }
+        } else if r < 0.72 {
+            s.wall = 64.0 + (q * 3.0).floor()
+            s.tint = 0xa8a8a8
+        } else if r < 0.90 {
+            s.wall = 103.0
+            s.tint = stone_paint(pick)
+        } else {
+            s.wall = 102.0
+            s.tint = brick_paint(pick)
+        }
+        return s
+    }
+    if k == RETAIL || k == CIVIC {
+        s.base = 107.0
+        s.lift = 4.6
+        s.storey = 3.8
+        s.parapet = 1.1
+        s.wall = if r < 0.62 { 103.0 } else if r < 0.78 { 102.0 } else if r < 0.9 { 104.0 } else { 106.0 }
+        s.tint = if s.wall == 102.0 { brick_paint(pick) } else { stone_paint(pick) }
+        return s
+    }
+    if k == LOFTS || k == CAMPUS {
+        s.base = if q < 0.5 { 107.0 } else { 109.0 }
+        s.lift = 4.6
+        s.storey = 3.8
+        s.parapet = 0.9
+        if k == CAMPUS {
+            s.wall = if r < 0.45 { 105.0 } else if r < 0.7 { 106.0 } else { 104.0 }
+            s.tint = if r < 0.45 { 0x7c888d } else if q < 0.5 { 0xc7c2b8 } else { 0x9b7b63 }
+        } else if r < 0.62 {
+            s.wall = 102.0
+            s.tint = brick_paint(pick)
+        } else if r < 0.8 {
+            s.wall = 104.0
+            s.tint = stone_paint(pick)
+        } else if r < 0.9 {
+            s.wall = 105.0
+            s.tint = 0x67757c
+        } else {
+            s.wall = 101.0
+            s.base = 107.0
+        }
+        return s
+    }
+    if k == TENDERLOIN || k == CHINATOWN {
+        s.base = 107.0
+        s.lift = 4.2
+        s.storey = 3.3
+        s.parapet = 0.9
+        if r < 0.36 && l.width > 8.6 && l.width < 17.0 && !(l.floors > 7) {
+            s.photo = 2 + (q * 2.0).trunc_i32()
+        }
+        s.wall = if r < 0.7 { 102.0 } else { 101.0 }
+        s.tint = if s.wall == 102.0 { brick_paint(pick) } else { stucco_paint(pick) }
+        return s
+    }
+    if k == WHARF {
+        s.base = 107.0
+        s.lift = 4.2
+        s.wall = if r < 0.5 { 100.0 } else { 102.0 }
+        s.tint = if r < 0.5 { house_paint(pick) } else { brick_paint(pick) }
+        s.storey = 3.4
+        return s
+    }
+    if k == AVENUES || k == MARINA {
+        s.storey = 3.05
+        s.roof = if q < 0.32 { 2 } else { 0 }
+        if k == MARINA && r < 0.3 && l.floors >= 3 { s.photo = if q < 0.5 { 0 } else { 2 } }
+        if r > 0.86 {
+            s.wall = 100.0
+            s.tint = house_paint(pick)
+        }
+        return s
+    }
+    // Hill neighbourhoods and the Mission: timber Victorians with bays
+    s.wall = 100.0
+    s.storey = 3.35
+    s.lift = 3.3
+    s.tint = house_paint(pick)
+    s.roof = if q < 0.4 { 1 } else { 0 }
+    if r < 0.42 && l.width < 11.4 && l.floors == 3 { s.photo = if q < 0.62 { (q * 3.2).trunc_i32() } else { 2 + (q * 2.0).trunc_i32() % 2 } }
+    if r > 0.88 {
+        s.wall = 101.0
+        s.tint = stucco_paint(pick)
+        s.roof = 0
+    }
+    if k == MISSION && l.corner || k == HILLTOP && l.floors > 5 {
+        s.base = 107.0
+        s.lift = 4.2
+        s.wall = if r > 0.5 { 102.0 } else { 101.0 }
+        s.tint = if r > 0.5 { brick_paint(pick) } else { stucco_paint(pick) }
+        s.photo = -1
+        s.roof = 0
+    }
+    s
+}
+
+// A vertical wall panel. u runs against the edge so it follows the tangent.
+fn wall_band(mut b: [f32], p: vec2, q: vec2, n: vec2, y0: f32, y1: f32, c: vec4, u: f32, v0: f32, v1: f32) {
+    face(mut b, up3(p, y0), up3(q, y0), up3(q, y1), up3(p, y1), vec3(n.x, 0.0, n.y), c, vec2(u, v0), vec2(0.0, v0), vec2(0.0, v1), vec2(u, v1))
+}
+
+fn picture(mut b: [f32], p: vec2, q: vec2, n: vec2, y0: f32, y1: f32, c: vec4, v0: f32, v1: f32) {
+    face(mut b, up3(p, y0), up3(q, y0), up3(q, y1), up3(p, y1), vec3(n.x, 0.0, n.y), c, vec2(0.0, v0), vec2(1.0, v0), vec2(1.0, v1), vec2(0.0, v1))
+}
+
+// Oriented box standing off a wall: s along it, y above base, d outward.
+fn ledge(mut b: [f32], o: vec3, r: vec3, n: vec3, s: f32, y: f32, w: f32, h: f32, d0: f32, d1: f32, c: vec4) {
+    let a = o + r * (s - w * 0.5) + rise(y)
+    let i = a + n * d0
+    let u = a + n * d1
+    let x = r * w
+    let t = rise(h)
+    let up = vec3(0.0, 1.0, 0.0)
+    panel(mut b, u, u + x, u + x + t, u + t, n, c)
+    panel(mut b, i + t, u + t, u + x + t, i + x + t, up, c)
+    panel(mut b, i, i + x, u + x, u, up * -1.0, c)
+    panel(mut b, i, u, u + t, i + t, r * -1.0, c)
+    panel(mut b, u + x, i + x, i + x + t, u + x + t, r, c)
+}
+
+fn on_rim(rim: Poly, p: vec2, q: vec2) -> bool {
+    abs(inset(rim, (p + q) * 0.5)) < 0.12
+}
+
+fn wall_run(mut b: [f32], p: vec2, q: vec2, n: vec2, s: Style, y0: f32, y1: f32, floors: f32, seed: f32, front: bool, ground: bool) {
+    let len = (q - p).len()
+    if len < 0.3 { return }
+    let c = coat(s.tint, if front { s.wall } else { 110.0 }, seed)
+    let mut low = y0
+    let mut first = 0.0
+    if ground {
+        let kind = if front { s.base } else { 110.0 }
+        if front {
+            let z = plan(kind)
+            let u = max(1.0, (len / z.size.x + 0.4).floor())
+            let tint = if kind == 107.0 { 0x3d4346 } else { s.tint }
+            wall_band(mut b, p, q, n, y0, y0 + s.lift, coat(tint, kind, seed), u, 0.0, 1.0)
+            low = y0 + s.lift
+            first = 1.0
+        }
+    }
+    if s.wall > 63.0 && s.wall < 67.0 && front {
+        // Photographed curtain walls repeat every nine storeys.
+        let u = max(1.0, (len / 27.0 + 0.5).floor())
+        let v = (y1 - low) / 35.0
+        face(mut b, up3(p, low), up3(q, low), up3(q, y1), up3(p, y1), vec3(n.x, 0.0, n.y), c, vec2(0.0, v), vec2(u, v), vec2(u, 0.0), vec2(0.0, 0.0))
+        return
+    }
+    let z = plan(if front { s.wall } else { 110.0 })
+    let u = max(1.0, (len / z.size.x + 0.4).floor())
+    wall_band(mut b, p, q, n, low, y1, c, u, first, if front { first + floors } else { 1.0 + (y1 - y0) / 3.4 })
+}
+
+fn roof_cap(mut b: [f32], s: Poly, y: f32, parapet: f32, c: vec4, trim: vec4) {
+    for k in 1i32..s.n - 1 {
+        three(mut b, up3(s.p[0], y), up3(s.p[k], y), up3(s.p[k + 1], y), vec3(0.0, 1.0, 0.0), c, s.p[0], s.p[k], s.p[k + 1])
+    }
+    if parapet > 0.05 {
+        for i in 0i32..s.n {
+            let p = s.p[i]
+            let q = s.p[(i + 1) % s.n]
+            let a = mitre(s, i, 0.28)
+            let d = mitre(s, (i + 1) % s.n, 0.28)
+            let n = face_out(p, q)
+            let top = y + parapet
+            let n3 = vec3(n.x, 0.0, n.y)
+            panel(mut b, up3(p, y), up3(q, y), up3(q, top), up3(p, top), n3, trim)
+            panel(mut b, up3(p, top), up3(q, top), up3(d, top), up3(a, top), vec3(0.0, 1.0, 0.0), trim)
+            panel(mut b, up3(a, y), up3(d, y), up3(d, top), up3(a, top), n3 * -1.0, trim)
+        }
+    }
+}
+
+// Crown each of the four scans with its own proportions.
+fn scan_wall(mut b: [f32], p: vec2, q: vec2, n: vec2, y0: f32, y1: f32, photo: i32, tint: i32, seed: f32, floors: i32) {
+    let c = coat(tint, 12.0 + photo.to_f32(), seed)
+    let g = y0 + 0.265 * (y1 - y0) * 3.0 / max(3.0, floors.to_f32())
+    if floors < 5 {
+        picture(mut b, p, q, n, y0, y1, c, 1.0, 0.0)
+        return
+    }
+    let h = (y1 - g) / ((floors - 1) / 2).to_f32()
+    picture(mut b, p, q, n, y0, g, c, 1.0, 0.735)
+    for i in 0i32..(floors - 1) / 2 {
+        let top = i == (floors - 1) / 2 - 1
+        picture(mut b, p, q, n, g + h * i.to_f32(), g + h * (i + 1).to_f32(), c, 0.735, if top { 0.0 } else { 0.085 })
+    }
+}
+
+@copy
+struct Mass {
+    low: f32,
+    base: f32,
+    top: f32,
+}
+
+fn mass_of(l: Lot, s: Style) -> Mass {
+    let mut low = 999.0
+    for i in 0i32..l.area.n { low = min(low, grade(l.area.p[i].x, l.area.p[i].y)) }
+    let base = max(grade(l.a.x, l.a.y), grade(l.b.x, l.b.y)) + 0.15
+    Mass { low: low - 0.8, base: base, top: base + s.lift + (l.floors - 1).to_f32() * s.storey }
+}
+
+fn building(mut b: [f32], l: Lot, rim: Poly) {
+    let s = style_of(l)
+    let m = mass_of(l, s)
+    let seed = rand(l.seed * 17 + 9)
+    let trim = coat(if s.wall < 101.5 { 0xe9e4d8 } else { s.tint }, 1.0, seed)
+    let stone = coat(0x9a948a, 2.0, seed)
+    let tall = l.floors > 15 && l.width > 20.0
+    let mut top = m.top
+    let mut shape = l.area
+    if tall { top = m.base + s.lift + (l.floors / 4).to_f32() * s.storey }
+    for i in 0i32..shape.n {
+        let p = shape.p[i]
+        let q = shape.p[(i + 1) % shape.n]
+        let n = face_out(p, q)
+        let front = on_rim(rim, p, q)
+        let len = (q - p).len()
+        if len > 0.05 {
+            panel(mut b, up3(p, m.low), up3(q, m.low), up3(q, m.base), up3(p, m.base), vec3(n.x, 0.0, n.y), stone)
+            if front && s.photo >= 0 && len > 6.5 && len < 18.0 {
+                scan_wall(mut b, p, q, n, m.base, top, s.photo, s.tint, seed, l.floors)
+            } else {
+                wall_run(mut b, p, q, n, s, m.base, top, if tall { (l.floors / 4).to_f32() } else { (l.floors - 1).to_f32() }, seed, front && len > 1.8, true)
+            }
+        }
+    }
+    let gravel = coat(match (seed * 5.0).trunc_i32() { 0 => 0xb8b2a6, 1 => 0x8e8a82, 2 => 0x6c6a66, 3 => 0xcfcabd, _ => 0x9c9184 }, 120.0, seed)
+    if tall {
+        roof_cap(mut b, shape, top, 1.0, gravel, trim)
+        // Setback shaft, then a stepped crown with plant rooms
+        let steps = if l.floors > 30 { 2i32 } else { 1i32 }
+        let mut y = top
+        let total = m.top - top
+        for k in 0i32..steps {
+            let next = shrink(shape, if k == 0 { 3.2 } else { 3.0 })
+            if next.n < 3 || area(next) < 130.0 { break }
+            shape = next
+            let y1 = if steps == 1 { m.top } else { top + total * if k == 0 { 0.72 } else { 1.0 } }
+            for i in 0i32..shape.n {
+                let p = shape.p[i]
+                let q = shape.p[(i + 1) % shape.n]
+                wall_run(mut b, p, q, face_out(p, q), s, y, y1, ((y1 - y) / s.storey).round(), seed, true, false)
+            }
+            roof_cap(mut b, shape, y1, 1.3, gravel, trim)
+            y = y1
+        }
+        let plant = shrink(shape, 3.6)
+        if plant.n > 2 && area(plant) > 30.0 {
+            for i in 0i32..plant.n {
+                let p = plant.p[i]
+                let q = plant.p[(i + 1) % plant.n]
+                let n = face_out(p, q)
+                wall_band(mut b, p, q, n, y, y + 5.2, coat(0x8d8f90, 112.0, seed), 1.0, 0.0, 1.0)
+            }
+            roof_cap(mut b, plant, y + 5.2, 0.0, gravel, trim)
+            let c = middle(plant)
+            if l.floors > 26 {
+                rod(mut b, up3(c, y + 5.0), up3(c, y + 17.0), 0.14, flat(0xb9b9b9))
+                block(mut b, up3(c, y + 17.2), 0.5, 0.5, 0.5, ink(0xff2a1a, 8.0))
+            }
+        }
+        return
+    }
+    if s.roof > 0 && l.area.n == 4 && l.width < 13.0 {
+        // Gabled behind the false front, or a hip in clay tile
+        let r = unit2(l.b - l.a)
+        let n = l.out
+        let half = l.width * 0.5
+        let h = half * if s.roof == 1 { 0.74 } else { 0.42 }
+        let f0 = (l.a + l.b) * 0.5 + n * 0.35
+        let f1 = f0 - n * (l.depth + 0.5)
+        let y = m.top
+        let shingle = if s.roof == 1 { coat(match (seed * 4.0).trunc_i32() { 0 => 0x55504a, 1 => 0x6a5a4c, 2 => 0x47494c, _ => 0x5b4a42 }, 121.0, seed) } else { coat(0xb4623f, 122.0, seed) }
+        let slope = (half * half + h * h).sqrt()
+        for k in 0i32..2i32 {
+            let x = (k.to_f32() * 2.0 - 1.0)
+            let e0 = f0 + r * (x * (half + 0.3))
+            let e1 = f1 + r * (x * (half + 0.3))
+            let nn = unit(vec3(r.x * x * h, half, r.y * x * h))
+            let back = if s.roof == 2 { n * (0.0 - half * 0.6) } else { vec2(0.0, 0.0) }
+            face(mut b, up3(e0, y - 0.1), up3(e1, y - 0.1), up3(f1 - back, y + h), up3(f0 + back, y + h), nn, shingle, vec2(0.0, 0.0), vec2(l.depth, 0.0), vec2(l.depth, slope), vec2(0.0, slope))
+            if s.roof == 2 {
+                let end = if k == 0 { f0 } else { f1 }
+                let peak = if k == 0 { f0 + back } else { f1 - back }
+                let sn = if k == 0 { n } else { n * -1.0 }
+                three(mut b, up3(end - r * (half + 0.3), y - 0.1), up3(end + r * (half + 0.3), y - 0.1), up3(peak, y + h), unit(vec3(sn.x * h, half, sn.y * h)), shingle, vec2(0.0, 0.0), vec2(l.width, 0.0), vec2(half, slope))
+            } else {
+                let g = if k == 0 { f0 - n * 0.33 } else { f1 + n * 0.33 }
+                three(mut b, up3(g - r * half, y), up3(g + r * half, y), up3(g, y + h), vec3(n.x, 0.0, n.y), coat(s.tint, 121.0, seed), vec2(0.0, 0.0), vec2(l.width, 0.0), vec2(half, h))
+            }
+        }
+        return
+    }
+    roof_cap(mut b, l.area, m.top, s.parapet, gravel, trim)
+}

@@ -1,0 +1,367 @@
+// What the camera sees: light, shadow cascades, tile streaming and draw lists.
+const MESHES: i32 = 1345
+const SEA_MESH: i32 = 1344
+
+struct Lens {
+    eye: vec3,
+    right: vec3,
+    up: vec3,
+    front: vec3,
+    fov: f32,
+}
+
+struct Sky {
+    // Hour of the day, 0..24
+    hour: f32,
+    wet: f32,
+    fog: f32,
+    cover: f32,
+    inside: bool,
+    blur: f32,
+}
+
+struct Stage {
+    // Bounds and state of each streamed mesh: 0 absent, 1 requested, 2 ready
+    box: [f32; 8070],
+    ready: [i32; 1345],
+    size: [i32; 1345],
+    tick: i32,
+    was: Lens,
+    sx: f32,
+    sy: f32,
+    sun: vec3,
+    key: vec3,
+    glow: vec3,
+    night: f32,
+    held: f32,
+    lr: vec3,
+    lu: vec3,
+    cast: [vec4; 4],
+    due: [bool; 4],
+    // Instances wait here with their mesh number until sorted.
+    many: i32,
+    crowd: [f32; 63000],
+    tally: [i32; 128],
+    lamps: [f32; 288],
+    lit: i32,
+    lens: Lens,
+}
+
+fn sun_at(hour: f32) -> vec3 {
+    let h = (hour - 12.6) / 24.0 * TAU
+    // Late-spring declination at 37.8 degrees north
+    let up = 0.6129 * 0.2588 + 0.7902 * 0.9659 * cosine(h)
+    let e = 0.0 - 0.9659 * wave(h)
+    let n = 0.7902 * 0.2588 - 0.6129 * 0.9659 * cosine(h)
+    unit(vec3(e, up, n))
+}
+
+fn mixv(a: vec3, b: vec3, t: f32) -> vec3 {
+    a + (b - a) * t
+}
+
+fn daylight(mut s: Stage, w: Sky, dt: f32) {
+    // Shadow direction moves in small steps so cached cascades stay valid.
+    s.held -= dt
+    if s.held > 0.0 { return }
+    s.held = 0.75
+    for k in 0i32..4i32 { s.due[k] = true }
+    let sun = sun_at(w.hour)
+    s.sun = sun
+    s.night = smooth(0.05, -0.12, sun.y)
+    let grey = 1.0 - 0.93 * smooth(0.55, 1.0, w.cover)
+    if sun.y > -0.03 {
+        let t = toward_sun(vec3(0.0, GROUND_R + 0.12, 0.0), unit(vec3(sun.x, max(sun.y, 0.012), sun.z)))
+        s.key = unit(vec3(sun.x, max(sun.y, 0.045), sun.z))
+        s.glow = t * (15.5 * grey * smooth(-0.03, 0.05, sun.y))
+    } else {
+        s.key = unit(vec3(0.42, 0.66, -0.38))
+        s.glow = vec3(0.115, 0.155, 0.25) * (grey * smooth(-0.03, -0.14, sun.y))
+    }
+    s.lr = unit(cross(vec3(0.0, 1.0, 0.0), s.key))
+    s.lu = cross(s.key, s.lr)
+}
+
+fn cascade_size(k: i32) -> f32 {
+    match k { 0 => 15.0, 1 => 52.0, 2 => 175.0, _ => 620.0 }
+}
+
+fn fit(mut s: Stage, l: Lens) {
+    for k in 0i32..4i32 {
+        let pace = match k { 0 => 1i32, 1 => 1i32, 2 => 3i32, _ => 7i32 }
+        let r = cascade_size(k)
+        let c = l.eye + l.front * (r * if k < 2 { 0.78 } else { 0.62 })
+        let d = c - s.cast[k].xyz
+        if s.tick % pace == 0 || d.len() > r * 0.3 { s.due[k] = true }
+        if s.due[k] {
+            let g = r * 2.0 / 2048.0
+            let x = (c.dot(s.lr) / g).floor() * g
+            let y = (c.dot(s.lu) / g).floor() * g
+            let q = s.lr * x + s.lu * y + s.key * c.dot(s.key)
+            s.cast[k] = vec4(q, r)
+        }
+    }
+}
+
+fn put4(mut u: [f32], i: i32, v: vec3, w: f32) {
+    u[i * 4] = v.x
+    u[i * 4 + 1] = v.y
+    u[i * 4 + 2] = v.z
+    u[i * 4 + 3] = w
+}
+
+fn halton(i: i32, b: i32) -> f32 {
+    let mut f = 1.0
+    let mut r = 0.0
+    let mut n = i
+    while n > 0 {
+        f /= b.to_f32()
+        r += f * (n % b).to_f32()
+        n = n / b
+    }
+    r
+}
+
+const NEAR: f32 = 0.14
+
+fn expose(mut s: Stage, l: Lens, w: Sky, time: f32, width: f32, height: f32, mut u: [f32]) {
+    let sy = 1.0 / (l.fov * 0.5).tan()
+    let sx = sy * height / width
+    if s.tick == 0 || (s.was.eye - l.eye).len() > 60.0 {
+        s.was = Lens { eye: l.eye, right: l.right, up: l.up, front: l.front, fov: l.fov }
+        s.sx = sx
+        s.sy = sy
+        s.tick = 0
+    }
+    put4(mut u, 0, l.eye, time)
+    put4(mut u, 1, l.right, sx)
+    put4(mut u, 2, l.up, sy)
+    put4(mut u, 3, l.front, NEAR)
+    put4(mut u, 4, s.was.eye, 0.0)
+    put4(mut u, 5, s.was.right, s.sx)
+    put4(mut u, 6, s.was.up, s.sy)
+    put4(mut u, 7, s.was.front, NEAR)
+    put4(mut u, 8, s.key, 0.0)
+    put4(mut u, 9, s.glow, s.night)
+    put4(mut u, 10, s.sun, 21.0)
+    put4(mut u, 11, vec3(w.wet, w.fog, w.cover), w.blur)
+    put4(mut u, 12, vec3(width, height, 1.0 / width), 1.0 / height)
+    let j = s.tick % 8 + 1
+    put4(mut u, 13, vec3((halton(j, 2) - 0.5) * 2.0 / width, (halton(j, 3) - 0.5) * 2.0 / height, s.tick.to_f32()), if w.inside { 1.0 } else { 0.0 })
+    put4(mut u, 14, s.lr, 0.0)
+    put4(mut u, 15, s.lu, 0.0)
+    for k in 0i32..4i32 { put4(mut u, 16 + k, s.cast[k].xyz, s.cast[k].w) }
+    put4(mut u, 20, vec3(0.0, 0.0, 0.0), s.lit.to_f32())
+    for i in 0i32..288i32 { u[84 + i] = if i < s.lit * 12 { s.lamps[i] } else { 0.0 } }
+    s.was = Lens { eye: l.eye, right: l.right, up: l.up, front: l.front, fov: l.fov }
+    s.sx = sx
+    s.sy = sy
+    s.tick += 1
+}
+
+// Strongest lamps win; each is scored by reach over distance.
+fn lamp(mut s: Stage, p: vec3, reach: f32, hue: vec3, cone: f32, aim: vec3, soft_edge: f32) {
+    let d = p - s.lens.eye
+    let z = d.dot(s.lens.front)
+    if z < -reach || d.len() > reach * 5.0 + 60.0 { return }
+    let score = d.len() - reach * 0.8
+    let mut at = s.lit
+    if s.lit >= 24 {
+        let mut worst = score
+        at = -1
+        for i in 0i32..24i32 {
+            let q = vec3(s.lamps[i * 12], s.lamps[i * 12 + 1], s.lamps[i * 12 + 2])
+            let v = (q - s.lens.eye).len() - s.lamps[i * 12 + 3] * 0.8
+            if v > worst {
+                worst = v
+                at = i
+            }
+        }
+        if at < 0 { return }
+    } else {
+        s.lit += 1
+    }
+    let k = at * 12
+    s.lamps[k] = p.x
+    s.lamps[k + 1] = p.y
+    s.lamps[k + 2] = p.z
+    s.lamps[k + 3] = reach
+    s.lamps[k + 4] = hue.x
+    s.lamps[k + 5] = hue.y
+    s.lamps[k + 6] = hue.z
+    s.lamps[k + 7] = cone
+    s.lamps[k + 8] = aim.x
+    s.lamps[k + 9] = aim.y
+    s.lamps[k + 10] = aim.z
+    s.lamps[k + 11] = soft_edge
+}
+
+// ------------------------------------------------------------------ visibility
+fn seen(l: Lens, sx: f32, sy: f32, c: vec3, h: vec3) -> bool {
+    let d = c - l.eye
+    for i in 0i32..5i32 {
+        let n = match i {
+            0 => l.front,
+            1 => l.front + l.right * sx,
+            2 => l.front - l.right * sx,
+            3 => l.front + l.up * sy,
+            _ => l.front - l.up * sy,
+        }
+        if d.dot(n) + abs(h.x * n.x) + abs(h.y * n.y) + abs(h.z * n.z) < 0.0 { return false }
+    }
+    true
+}
+
+fn shaded(s: Stage, k: i32, c: vec3, h: vec3) -> bool {
+    let d = c - s.cast[k].xyz
+    let r = s.cast[k].w
+    let a = s.lr
+    let b = s.lu
+    abs(d.dot(a)) < r + abs(h.x * a.x) + abs(h.y * a.y) + abs(h.z * a.z) && abs(d.dot(b)) < r + abs(h.x * b.x) + abs(h.y * b.y) + abs(h.z * b.z)
+}
+
+fn gap_to(e: vec3, c: vec3, h: vec3) -> f32 {
+    vec2(max(0.0, abs(e.x - c.x) - h.x), max(0.0, abs(e.z - c.z) - h.z)).len()
+}
+
+fn issue(mut d: [f32], pass: i32, kind: i32, mesh: i32, first: i32, count: i32) {
+    let k = d[0].trunc_i32()
+    if k + 5 > d.len().to_i32() { return }
+    d[k] = pass.to_f32()
+    d[k + 1] = kind.to_f32()
+    d[k + 2] = mesh.to_f32()
+    d[k + 3] = first.to_f32()
+    d[k + 4] = count.to_f32()
+    d[0] += 5.0
+}
+
+const DETAIL: f32 = 190.0
+
+fn stand(mut s: Stage, mesh: i32, at: vec3, scale: f32, r: vec3, u: vec3, spin: f32, hue: vec3, go: vec3, mark: f32) {
+    if s.many >= 3000 { return }
+    let k = s.many * 21
+    s.crowd[k] = mesh.to_f32()
+    s.crowd[k + 1] = at.x
+    s.crowd[k + 2] = at.y
+    s.crowd[k + 3] = at.z
+    s.crowd[k + 4] = scale
+    s.crowd[k + 5] = r.x
+    s.crowd[k + 6] = r.y
+    s.crowd[k + 7] = r.z
+    s.crowd[k + 8] = spin
+    s.crowd[k + 9] = u.x
+    s.crowd[k + 10] = u.y
+    s.crowd[k + 11] = u.z
+    s.crowd[k + 12] = 0.0
+    s.crowd[k + 13] = hue.x
+    s.crowd[k + 14] = hue.y
+    s.crowd[k + 15] = hue.z
+    s.crowd[k + 16] = 0.0
+    s.crowd[k + 17] = go.x
+    s.crowd[k + 18] = go.y
+    s.crowd[k + 19] = go.z
+    s.crowd[k + 20] = mark
+    s.many += 1
+    s.tally[mesh] += 1
+}
+
+// Draw everything: clears first in each pass, then tiles, then instances.
+fn compose(mut s: Stage, l: Lens, mut d: [f32], mut out: [f32]) {
+    d[0] = 1.0
+    let mut start = [0i32; 128]
+    let mut sum = 0i32
+    for m in 0i32..128i32 {
+        start[m] = sum
+        sum += s.tally[m]
+    }
+    let mut fill = start
+    for i in 0i32..s.many {
+        let k = i * 21
+        let m = s.crowd[k].trunc_i32()
+        let o = fill[m] * 20
+        fill[m] += 1
+        for j in 0i32..20i32 { out[o + j] = s.crowd[k + 1 + j] }
+    }
+    for pass in 0i32..5i32 {
+        let k = pass - 1
+        if pass > 0 && !s.due[k] { continue }
+        issue(mut d, pass, 0, 0, 0, 0)
+        for i in 0i32..MESHES {
+            if s.ready[i] == 2 && s.size[i] > 0 {
+                let a = vec3(s.box[i * 6], s.box[i * 6 + 1], s.box[i * 6 + 2])
+                let b = vec3(s.box[i * 6 + 3], s.box[i * 6 + 4], s.box[i * 6 + 5])
+                let c = (a + b) * 0.5
+                let h = (b - a) * 0.5
+                let near = gap_to(l.eye, c, h)
+                let fine = i >= TILES && i < SEA_MESH
+                if fine && near > DETAIL * if pass > 1 { 0.5 } else { 1.0 } { continue }
+                if pass == 0 {
+                    if i == SEA_MESH || seen(l, s.sx, s.sy, c, h) { issue(mut d, 0, 1, i, 0, 0) }
+                } else if i != SEA_MESH && !(fine && pass > 2) && shaded(s, k, c, h) {
+                    issue(mut d, pass, 1, i, 0, 0)
+                }
+            }
+        }
+        if pass < 4 {
+            for m in 0i32..128i32 {
+                if s.tally[m] > 0 { issue(mut d, pass, 2, m, start[m], s.tally[m]) }
+            }
+            if pass < 3 { issue(mut d, pass, 3, 0, 0, 0) }
+        }
+        if pass > 0 { s.due[k] = false }
+    }
+}
+
+// The host asks which mesh to build next; nearest ground first, then detail.
+fn wish(mut s: Stage, eye: vec3) -> i32 {
+    if s.ready[SEA_MESH] == 0 {
+        s.ready[SEA_MESH] = 1
+        return SEA_MESH
+    }
+    let mut best = -1
+    let mut near = 99999.0
+    for i in 0i32..TILES {
+        let x = (i % TILE_X).to_f32() * TILE - 1984.0
+        let z = (i / TILE_X).to_f32() * TILE - 1088.0
+        let d = gap_to(eye, vec3(x, 0.0, z), vec3(64.0, 0.0, 64.0))
+        if s.ready[i] == 0 && d < near {
+            near = d
+            best = i
+        }
+        // Detail waits until the ground around it exists.
+        if s.ready[i + TILES] == 0 && s.ready[i] == 2 && d < DETAIL + 45.0 && d + 260.0 < near {
+            near = d + 260.0
+            best = i + TILES
+        }
+    }
+    if best >= 0 { s.ready[best] = 1 }
+    best
+}
+
+// Far detail returns its memory.
+fn spare(mut s: Stage, eye: vec3) -> i32 {
+    for i in 0i32..TILES {
+        if s.ready[i + TILES] == 2 {
+            let x = (i % TILE_X).to_f32() * TILE - 1984.0
+            let z = (i / TILE_X).to_f32() * TILE - 1088.0
+            if gap_to(eye, vec3(x, 0.0, z), vec3(64.0, 0.0, 64.0)) > DETAIL + 230.0 {
+                s.ready[i + TILES] = 0
+                return i + TILES
+            }
+        }
+    }
+    -1
+}
+
+fn arrive(mut s: Stage, id: i32, count: i32, box: [f32]) {
+    s.ready[id] = 2
+    s.size[id] = count
+    for i in 0i32..6i32 { s.box[id * 6 + i] = box[i] }
+    for k in 2i32..4i32 { s.due[k] = true }
+}
+
+fn look_at(eye: vec3, yaw: f32, pitch: f32, fov: f32) -> Lens {
+    let f = north(yaw) * cosine(pitch) + rise(wave(pitch))
+    let r = east(yaw)
+    Lens { eye: eye, right: r, up: cross(f, r), front: f, fov: fov }
+}

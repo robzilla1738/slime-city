@@ -1,0 +1,354 @@
+// Static city geometry in 128 m tiles. Every tile has a base mesh that stays
+// resident and a detail mesh with the woodwork, drawn close to the viewer.
+const TILE: f32 = 128.0
+const TILE_X: i32 = 24
+const TILE_Z: i32 = 28
+const TILES: i32 = 672
+
+fn tile_at(x: f32, z: f32) -> i32 {
+    let i = ((x + 2048.0) / TILE).floor().trunc_i32()
+    let j = ((z + 1152.0) / TILE).floor().trunc_i32()
+    clamp(j, 0, TILE_Z - 1) * TILE_X + clamp(i, 0, TILE_X - 1)
+}
+
+fn coat(c: i32, m: f32, seed: f32) -> vec4 {
+    vec4(rgb(c), m + clamp(seed, 0.0, 0.99) * 0.98)
+}
+
+fn skin(c: vec3, m: f32, seed: f32) -> vec4 {
+    vec4(c, m + clamp(seed, 0.0, 0.99) * 0.98)
+}
+
+fn face(mut b: [f32], a: vec3, d: vec3, f: vec3, h: vec3, n: vec3, c: vec4, ta: vec2, td: vec2, tf: vec2, th: vec2) {
+    vertex(mut b, a, n, c, ta.x, ta.y)
+    vertex(mut b, d, n, c, td.x, td.y)
+    vertex(mut b, f, n, c, tf.x, tf.y)
+    vertex(mut b, f, n, c, tf.x, tf.y)
+    vertex(mut b, h, n, c, th.x, th.y)
+    vertex(mut b, a, n, c, ta.x, ta.y)
+}
+
+fn three(mut b: [f32], a: vec3, d: vec3, f: vec3, n: vec3, c: vec4, ta: vec2, td: vec2, tf: vec2) {
+    vertex(mut b, a, n, c, ta.x, ta.y)
+    vertex(mut b, d, n, c, td.x, td.y)
+    vertex(mut b, f, n, c, tf.x, tf.y)
+}
+
+fn lay(p: vec2, lift: f32) -> vec3 {
+    vec3(p.x, grade(p.x, p.y) + lift, p.y)
+}
+
+fn up3(p: vec2, y: f32) -> vec3 {
+    vec3(p.x, y, p.y)
+}
+
+// A ground quad with smooth normals; texture space is in metres.
+fn drape(mut b: [f32], a: vec2, d: vec2, f: vec2, h: vec2, lift: f32, c: vec4, ta: vec2, td: vec2, tf: vec2, th: vec2) {
+    let pa = lay(a, lift)
+    let pd = lay(d, lift)
+    let pf = lay(f, lift)
+    let ph = lay(h, lift)
+    let mut n = unit(cross(pd - ph, pf - pa))
+    if n.y < 0.0 { n = n * -1.0 }
+    face(mut b, pa, pd, pf, ph, n, c, ta, td, tf, th)
+}
+
+// Drape a convex polygon over the terrain, cut to a square lattice.
+fn carpet(mut b: [f32], s: Poly, cell: f32, lift: f32, c: vec4) {
+    if s.n < 3 { return }
+    let mut lo = s.p[0]
+    let mut hi = s.p[0]
+    for i in 1i32..s.n {
+        lo = vec2(min(lo.x, s.p[i].x), min(lo.y, s.p[i].y))
+        hi = vec2(max(hi.x, s.p[i].x), max(hi.y, s.p[i].y))
+    }
+    let x0 = (lo.x / cell).floor().trunc_i32()
+    let x1 = (hi.x / cell).ceil().trunc_i32()
+    let z0 = (lo.y / cell).floor().trunc_i32()
+    let z1 = (hi.y / cell).ceil().trunc_i32()
+    for j in z0..z1 {
+        let row = cut(cut(s, vec2(0.0, -1.0), 0.0 - j.to_f32() * cell), vec2(0.0, 1.0), (j + 1).to_f32() * cell)
+        if row.n > 2 {
+            for i in x0..x1 {
+                let q = cut(cut(row, vec2(-1.0, 0.0), 0.0 - i.to_f32() * cell), vec2(1.0, 0.0), (i + 1).to_f32() * cell)
+                if q.n > 2 {
+                    let a = lay(q.p[0], lift)
+                    let mut k = 1
+                    while k < q.n - 1 {
+                        let d = lay(q.p[k], lift)
+                        let f = lay(q.p[k + 1], lift)
+                        let mut n = unit(cross(f - a, d - a))
+                        if n.y < 0.0 { n = n * -1.0 }
+                        if k + 2 < q.n {
+                            let h = lay(q.p[k + 2], lift)
+                            face(mut b, a, d, f, h, n, c, q.p[0], q.p[k], q.p[k + 1], q.p[k + 2])
+                            k += 2
+                        } else {
+                            three(mut b, a, d, f, n, c, q.p[0], q.p[k], q.p[k + 1])
+                            k += 1
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ streets
+fn road_kind(id: i32, half: f32, p: vec2) -> f32 {
+    if id == 407 && p.y > BRIDGE_A - 60.0 { return 6.0 }
+    if id == 400 { return 4.0 }
+    if id == 402 || id == 407 || id == 411 { return 2.0 }
+    if id >= 403 { return 5.0 }
+    // Powell, Hyde and California carry the cable cars.
+    if id == 23 && p.y > 20.0 { return 3.0 }
+    if id == 18 && p.y > 340.0 { return 3.0 }
+    if id == 118 && p.x > -584.0 { return 3.0 }
+    if half > 8.8 { return 2.0 }
+    if half > 7.4 { return 1.0 }
+    if id < 100 && id % 3 == 0 || id >= 100 && id % 4 == 1 { return 1.0 }
+    0.0
+}
+
+fn pave_edge(mut b: [f32], t: Net, id: i32) {
+    let e = t.edges[id]
+    let len = e.len - e.ta - e.tb
+    if len < 0.4 { return }
+    let a = t.nodes[e.a].p + e.dir * e.ta
+    let side = vec2(e.dir.y, -e.dir.x)
+    let cols = if e.road >= 400 { 4i32 } else { 2i32 }
+    let mid = t.nodes[e.a].p + e.dir * (e.len * 0.5)
+    let kind = road_kind(e.road, e.half, mid)
+    let walk = kind < 4.5 && len > 17.0
+    let wa = if walk && t.nodes[e.a].n > 2 { 5.4 } else { 0.0 }
+    let wb = if walk && t.nodes[e.b].n > 2 { 5.4 } else { 0.0 }
+    let c = vec4(e.half / 16.0, kind / 16.0, 0.0, 90.0 + rand(id) * 0.9)
+    let inner = len - wa - wb
+    let steps = (inner / 4.2).ceil().trunc_i32()
+    for part in 0i32..3i32 {
+        let n = if part == 1 { steps } else { 1 }
+        let from = if part == 0 { 0.0 } else if part == 1 { wa } else { len - wb }
+        let span = if part == 0 { wa } else if part == 1 { inner } else { wb }
+        if span > 0.1 {
+            let node = if part == 0 { e.a } else { e.b }
+            let zebra = vec4(0.5, 0.5, 0.5, if t.nodes[node].signal || e.half < 7.6 { 91.8 } else { 91.0 })
+            for k in 0i32..n {
+                let s0 = from + span * k.to_f32() / n.to_f32()
+                let s1 = from + span * (k + 1).to_f32() / n.to_f32()
+                for i in 0i32..cols {
+                    let x0 = e.half * (i.to_f32() * 2.0 / cols.to_f32() - 1.0)
+                    let x1 = e.half * ((i + 1).to_f32() * 2.0 / cols.to_f32() - 1.0)
+                    let p0 = a + e.dir * s0
+                    let p1 = a + e.dir * s1
+                    if part == 1 {
+                        drape(mut b, p0 + side * x0, p0 + side * x1, p1 + side * x1, p1 + side * x0, 0.0, c, vec2(x0, s0), vec2(x1, s0), vec2(x1, s1), vec2(x0, s1))
+                    } else {
+                        let f = if part == 0 { -1.0 } else { 1.0 }
+                        let y0 = if part == 0 { s0 } else { len - s0 }
+                        let y1 = if part == 0 { s1 } else { len - s1 }
+                        drape(mut b, p0 + side * x0, p0 + side * x1, p1 + side * x1, p1 + side * x0, 0.0, zebra, vec2(x0 * f, y0), vec2(x1 * f, y0), vec2(x1 * f, y1), vec2(x0 * f, y1))
+                    }
+                }
+            }
+        }
+    }
+    if e.road >= 403 && !on_bridge(mid.x, mid.y) {
+        // Gravel shoulders tie park drives to the hillside.
+        let n = (len / 8.0).ceil().trunc_i32()
+        for k in 0i32..n {
+            for s in 0i32..2i32 {
+                let x = s.to_f32() * 2.0 - 1.0
+                let p0 = a + e.dir * (len * k.to_f32() / n.to_f32()) + side * (x * e.half)
+                let p1 = a + e.dir * (len * (k + 1).to_f32() / n.to_f32()) + side * (x * e.half)
+                let o0 = p0 + side * (x * 2.4)
+                let o1 = p1 + side * (x * 2.4)
+                let up = vec3(0.0, 1.0, 0.0)
+                face(mut b, lay(p0, 0.01), lay(o0, -0.62), lay(o1, -0.62), lay(p1, 0.01), up, coat(0xc8b48c, 97.0, 0.3), p0, o0, o1, p1)
+            }
+        }
+    }
+}
+
+fn junction(mut b: [f32], t: Net, i: i32) {
+    let v = t.nodes[i]
+    if v.n < 1 { return }
+    let mut ring = [vec2(0.0, 0.0); 24]
+    let mut n = 0
+    for k in 0i32..v.n {
+        let e = t.edges[v.link[k]]
+        let d = heading(t, i, v.link[k])
+        let r = vec2(d.y, -d.x)
+        let cut = if e.a == i { e.ta } else { e.tb }
+        ring[n] = v.p + d * cut + r * e.half
+        ring[n + 1] = v.p + d * cut - r * e.half
+        n += 2
+        let o = v.link[(k + 1) % v.n]
+        let f = heading(t, i, o)
+        let s = cross2(d, f)
+        if v.n > 1 && s > 0.08 {
+            ring[n] = v.p + (d * t.edges[o].half + f * e.half) * (1.0 / s)
+            n += 1
+        } else if v.n > 1 && s < -0.02 && d.dot(f) < 0.0 {
+            ring[n] = v.p - unit2(d + f) * e.half
+            n += 1
+        }
+    }
+    let c = vec4(0.5, 0.5, 0.5, 92.3)
+    let up = vec3(0.0, 1.0, 0.0)
+    for k in 0i32..n {
+        let a = ring[k]
+        let d = ring[(k + 1) % n]
+        if abs(cross2(a - v.p, d - v.p)) > 0.02 {
+            let steps = if (a - v.p).len() > 14.0 { 4i32 } else { 2i32 }
+            for r in 0i32..steps {
+                let u = r.to_f32() / steps.to_f32()
+                let w = (r + 1).to_f32() / steps.to_f32()
+                let p0 = v.p + (a - v.p) * u
+                let p1 = v.p + (a - v.p) * w
+                let q1 = v.p + (d - v.p) * w
+                let q0 = v.p + (d - v.p) * u
+                if r == 0 {
+                    three(mut b, lay(v.p, 0.004), lay(p1, 0.004), lay(q1, 0.004), up, c, v.p, p1, q1)
+                } else {
+                    face(mut b, lay(p0, 0.004), lay(p1, 0.004), lay(q1, 0.004), lay(q0, 0.004), up, c, p0, p1, q1, q0)
+                }
+            }
+        }
+    }
+}
+
+fn unit2(v: vec2) -> vec2 {
+    v * (1.0 / max(v.dot(v), 0.0000001).sqrt())
+}
+
+// Curb face, rounded corners and the pavement slab around a block.
+fn sidewalk(mut b: [f32], s: Poly, w: f32) {
+    let curb = coat(0xd8d5cc, 94.0, 0.2)
+    let slab = coat(0xffffff, 93.0, 0.4)
+    let tar = vec4(0.5, 0.5, 0.5, 92.3)
+    let up = vec3(0.0, 1.0, 0.0)
+    for i in 0i32..s.n {
+        let a = s.p[i]
+        let d = s.p[(i + 1) % s.n]
+        let before = s.p[(i + s.n - 1) % s.n]
+        let len = (d - a).len()
+        let dir = (d - a) * (1.0 / len)
+        let r0 = min(2.6, min(len, (a - before).len()) * 0.3)
+        let r1 = min(2.6, min(len, (s.p[(i + 2) % s.n] - d).len()) * 0.3)
+        let ia = mitre(s, i, w)
+        let id = mitre(s, (i + 1) % s.n, w)
+        // Corner arc, a quadratic through the sharp corner
+        let c0 = a + unit2(before - a) * r0
+        let c2 = a + dir * r0
+        let mut last = c0
+        for k in 1i32..5i32 {
+            let t = k.to_f32() * 0.25
+            let q = c0 * ((1.0 - t) * (1.0 - t)) + a * (2.0 * t * (1.0 - t)) + c2 * (t * t)
+            let n = face_out(last, q)
+            let n3 = vec3(n.x, 0.0, n.y)
+            three(mut b, lay(last, 0.15), lay(q, 0.15), lay(ia, 0.15), up, slab, last, q, ia)
+            face(mut b, lay(last, -0.02), lay(q, -0.02), lay(q, 0.15), lay(last, 0.15), n3, curb, vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0))
+            three(mut b, lay(last, 0.002), lay(q, 0.002), lay(a, 0.002), up, tar, last, q, a)
+            last = q
+        }
+        let steps = max(1, ((len - r0 - r1) / 4.4).ceil().trunc_i32())
+        let out = face_out(a, d)
+        let n3 = vec3(out.x, 0.0, out.y)
+        for k in 0i32..steps {
+            let t0 = k.to_f32() / steps.to_f32()
+            let t1 = (k + 1).to_f32() / steps.to_f32()
+            let p0 = a + dir * (r0 + (len - r0 - r1) * t0)
+            let p1 = a + dir * (r0 + (len - r0 - r1) * t1)
+            let q0 = ia + (id - ia) * t0
+            let q1 = ia + (id - ia) * t1
+            let u0 = (p0 - a).dot(dir)
+            let u1 = (p1 - a).dot(dir)
+            drape(mut b, p0, p1, q1, q0, 0.15, slab, vec2(u0, 0.0), vec2(u1, 0.0), vec2((q1 - a).dot(dir), w), vec2((q0 - a).dot(dir), w))
+            face(mut b, lay(p0, -0.02), lay(p1, -0.02), lay(p1, 0.15), lay(p0, 0.15), n3, curb, vec2(u0, 0.0), vec2(u1, 0.0), vec2(u1, 1.0), vec2(u0, 1.0))
+        }
+    }
+}
+
+// ------------------------------------------------------------- open terrain
+fn hidden(x: f32, z: f32) -> bool {
+    if on_bridge(x, z) { return false }
+    block_at(x, z) >= 0
+}
+
+fn ground_kind(x: f32, z: f32, h: f32) -> f32 {
+    let d = inland(x, z)
+    if z > 1200.0 { return if d < 14.0 || h > 60.0 && rand((x * 3.0 + z).trunc_i32()) > 0.8 { 97.0 } else { 95.0 } }
+    if x < -1200.0 {
+        if d < 46.0 { return if x < -1840.0 || z < 930.0 && z > 760.0 { 96.0 } else if h < 3.0 { 96.0 } else { 97.0 } }
+        return 95.0
+    }
+    if d < 3.0 { return 97.0 }
+    if z < -1000.0 { return 95.0 }
+    // Slivers between the streets and the waterfront promenade are paved.
+    if d < 70.0 && z > 780.0 && x < -560.0 { return 95.0 }
+    if d < 90.0 { return 93.0 }
+    if wild(x, z) > 0.0 { return 95.0 }
+    if z < DIVISION && x < -1040.0 { return 95.0 }
+    93.0
+}
+
+fn terrain_tile(mut b: [f32], tx: i32, tz: i32) {
+    let cell = 8.0
+    let x0 = tx.to_f32() * TILE - 2048.0
+    let z0 = tz.to_f32() * TILE - 1152.0
+    let mut h = [0.0; 289]
+    let mut under = [false; 289]
+    for j in 0i32..17i32 {
+        for i in 0i32..17i32 {
+            let x = x0 + i.to_f32() * cell
+            let z = z0 + j.to_f32() * cell
+            let k = j * 17 + i
+            under[k] = hidden(x, z)
+            let mut y = terrain(x, z)
+            let road = drive_near(vec2(x, z))
+            if under[k] || road.z < road.w + 1.8 || z > DIVISION && abs(aside(vec2(x, z))) < 12.0 { y -= 0.7 }
+            h[k] = y
+        }
+    }
+    for j in 0i32..16i32 {
+        for i in 0i32..16i32 {
+            let k = j * 17 + i
+            let x = x0 + (i.to_f32() + 0.5) * cell
+            let z = z0 + (j.to_f32() + 0.5) * cell
+            let covered = under[k] && under[k + 1] && under[k + 17] && under[k + 18] && hidden(x, z)
+            let low = max(max(h[k], h[k + 1]), max(h[k + 17], h[k + 18]))
+            if !covered && low > -4.4 {
+                let a = vec3(x - 4.0, h[k], z - 4.0)
+                let d = vec3(x + 4.0, h[k + 1], z - 4.0)
+                let f = vec3(x + 4.0, h[k + 18], z + 4.0)
+                let g = vec3(x - 4.0, h[k + 17], z + 4.0)
+                let mut n = unit(cross(f - a, d - g))
+                if n.y < 0.0 { n = n * -1.0 }
+                let kind = if n.y < 0.62 { 97.0 } else { ground_kind(x, z, h[k]) }
+                let green = if z > 1200.0 { 0.95 } else { 0.55 }
+                let c = skin(vec3(green, 1.0, 1.0), kind, rand(k + tx * 31 + tz * 977))
+                let mut na = n
+                let mut nd = n
+                let mut nf = n
+                let mut ng = n
+                if kind > 94.5 && kind < 97.5 {
+                    na = soft(a.x, a.z)
+                    nd = soft(d.x, d.z)
+                    nf = soft(f.x, f.z)
+                    ng = soft(g.x, g.z)
+                }
+                vertex(mut b, a, na, c, a.x, a.z)
+                vertex(mut b, d, nd, c, d.x, d.z)
+                vertex(mut b, f, nf, c, f.x, f.z)
+                vertex(mut b, f, nf, c, f.x, f.z)
+                vertex(mut b, g, ng, c, g.x, g.z)
+                vertex(mut b, a, na, c, a.x, a.z)
+            }
+        }
+    }
+}
+
+fn soft(x: f32, z: f32) -> vec3 {
+    let e = 4.0
+    unit(vec3(terrain(x - e, z) - terrain(x + e, z), 2.0 * e, terrain(x, z - e) - terrain(x, z + e)))
+}

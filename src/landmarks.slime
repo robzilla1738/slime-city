@@ -1,0 +1,813 @@
+// The skyline people know, placed at its real cross streets.
+const MONUMENTS: i32 = 27
+
+fn site(i: i32) -> vec2 {
+    match i {
+        0 => vec2(-1500.0, 1405.0),
+        1 => vec2(312.0, 308.0),
+        2 => vec2(171.0, 640.0),
+        3 => vec2(482.0, 262.0),
+        4 => vec2(606.0, 420.0),
+        5 => vec2(-544.0, -204.0),
+        6 => vec2(-1330.0, -735.0),
+        7 => vec2(-1246.0, 726.0),
+        8 => vec2(1000.0, 520.0),
+        9 => vec2(-450.0, 1420.0),
+        10 => vec2(604.0, -217.0),
+        11 => vec2(-180.0, 244.0),
+        12 => vec2(-1826.0, -446.0),
+        13 => vec2(-1404.0, -440.0),
+        14 => vec2(700.0, -430.0),
+        15 => vec2(190.0, 985.0),
+        16 => vec2(-30.0, 965.0),
+        17 => vec2(-470.0, 900.0),
+        18 => vec2(36.0, 52.0),
+        19 => vec2(-1925.0, 60.0),
+        20 => vec2(138.0, 166.0),
+        21 => vec2(-1500.0, 946.0),
+        22 => vec2(200.0, 1360.0),
+        23 => vec2(-900.0, 1240.0),
+        24 => vec2(232.0, 178.0),
+        25 => vec2(-1560.0, -540.0),
+        _ => vec2(-1486.0, -556.0),
+    }
+}
+
+fn landmark_near(x: f32, z: f32) -> bool {
+    for i in 0i32..MONUMENTS {
+        let r = match i { 2 => 15.0, 7 => 52.0, 6 => 22.0, 12 => 14.0, 13 => 34.0, 19 => 24.0, 21 => 26.0, 25 => 20.0, 26 => 38.0, 9 => 60.0, _ => 0.0 }
+        if r > 0.0 && (site(i) - vec2(x, z)).len() < r { return true }
+    }
+    false
+}
+
+// Solid footprints that lots do not describe: centre, half extents.
+fn landmark_solid(id: i32, x: f32, z: f32) -> bool {
+    let k = inset(block_poly(id), vec2(x, z))
+    if id >= SPLIT {
+        if id == SPLIT + 7 * B_COLS + 10 { return k > 9.0 }
+        return k > 15.0
+    }
+    k > 12.0
+}
+
+fn monument_solid(x: f32, z: f32) -> bool {
+    if z > 1200.0 || x < -1290.0 || x > 560.0 || x > 130.0 && z > 600.0 && z < 680.0 {
+        for i in 0i32..MONUMENTS {
+            let r = match i { 2 => 7.5, 6 => 8.0, 12 => 6.5, 19 => 14.0, 13 => 14.0, 26 => 0.0, _ => 0.0 }
+            if r > 0.0 && (site(i) - vec2(x, z)).len() < r { return true }
+        }
+        let q = site(4)
+        let u = (vec2(x, z) - q).dot(vec2(-0.41, 0.912))
+        let v = (vec2(x, z) - q).dot(vec2(0.912, 0.41))
+        if abs(u) < 62.0 && abs(v - 6.0) < 13.0 { return true }
+        if (vec2(x, z) - site(14)).len() < 40.0 { return true }
+    }
+    false
+}
+
+fn prism(mut b: [f32], c: vec2, r: f32, n: i32, turn: f32, y0: f32, y1: f32, k: f32, ink: vec4, u: f32, v: f32) {
+    for i in 0i32..n {
+        let t0 = turn + TAU * i.to_f32() / n.to_f32()
+        let t1 = turn + TAU * (i + 1).to_f32() / n.to_f32()
+        let p0 = c + vec2(wave(t0), cosine(t0)) * r
+        let p1 = c + vec2(wave(t1), cosine(t1)) * r
+        let q0 = c + vec2(wave(t0), cosine(t0)) * (r * k)
+        let q1 = c + vec2(wave(t1), cosine(t1)) * (r * k)
+        let a = up3(p0, y0)
+        let d = up3(p1, y0)
+        let f = up3(q1, y1)
+        let h = up3(q0, y1)
+        let mut m = unit(cross(d - a, h - a))
+        if m.dot(up3(p0 - c, 0.0)) < 0.0 { m = m * -1.0 }
+        face(mut b, a, d, f, h, m, ink, vec2(0.0, 0.0), vec2(u, 0.0), vec2(u, v), vec2(0.0, v))
+    }
+}
+
+fn disc(mut b: [f32], c: vec2, r: f32, n: i32, y: f32, ink: vec4) {
+    for i in 0i32..n {
+        let t0 = TAU * i.to_f32() / n.to_f32()
+        let t1 = TAU * (i + 1).to_f32() / n.to_f32()
+        let p = c + vec2(wave(t0), cosine(t0)) * r
+        let q = c + vec2(wave(t1), cosine(t1)) * r
+        three(mut b, up3(c, y), up3(p, y), up3(q, y), vec3(0.0, 1.0, 0.0), ink, c, p, q)
+    }
+}
+
+// Rectangular hall with facade walls on all four sides.
+fn hall(mut b: [f32], c: vec2, x: vec2, w: f32, d: f32, y0: f32, y1: f32, ink: vec4, u: f32, v: f32, roof: vec4) {
+    let z = vec2(-x.y, x.x)
+    let p = [c - x * (w * 0.5) - z * (d * 0.5), c + x * (w * 0.5) - z * (d * 0.5), c + x * (w * 0.5) + z * (d * 0.5), c - x * (w * 0.5) + z * (d * 0.5)]
+    for i in 0i32..4i32 {
+        let a = p[i]
+        let q = p[(i + 1) % 4]
+        let k = if i % 2 == 0 { u } else { max(1.0, (u * d / w).round()) }
+        wall_band(mut b, a, q, face_out(a, q), y0, y1, ink, k, 0.0, v)
+    }
+    panel(mut b, up3(p[0], y1), up3(p[1], y1), up3(p[2], y1), up3(p[3], y1), vec3(0.0, 1.0, 0.0), roof)
+}
+
+fn golden_gate(mut b: [f32]) {
+    let o = coat(0xffffff, 113.0, 0.5)
+    let x = BRIDGE_X
+    let ta = 1096.0
+    let tb = 1714.0
+    let top = 148.0
+    for i in 0i32..2i32 {
+        let z = if i == 0 { ta } else { tb }
+        // Concrete pier with fender, then stepped art deco legs
+        lathe(mut b, vec3(x, -6.0, z), [vec2(22.0, 0.0), vec2(22.0, 11.0), vec2(20.0, 12.5), vec2(0.0, 12.6)], 20, coat(0xb7afa3, 2.0, 0.3))
+        for j in 0i32..2i32 {
+            let s = (j.to_f32() * 2.0 - 1.0) * 12.6
+            for l in 0i32..5i32 {
+                let y0 = 6.0 + l.to_f32() * 0.0
+                let y1 = match l { 0 => 52.0, 1 => 80.0, 2 => 106.0, 3 => 130.0, _ => top }
+                let w = 6.4 - l.to_f32() * 0.72
+                let d = 9.2 - l.to_f32() * 0.95
+                block(mut b, vec3(x + s, (y0 + y1) * 0.5, z), w, y1 - y0, d * 0.62, o)
+                block(mut b, vec3(x + s, (y0 + y1) * 0.5, z), w * 0.6, y1 - y0, d, o)
+            }
+            block(mut b, vec3(x + s, top + 1.2, z), 3.0, 2.4, 4.0, o)
+            lathe(mut b, vec3(x + s, top + 2.4, z), [vec2(0.5, 0.0), vec2(0.6, 0.6), vec2(0.0, 1.3)], 8, coat(0xff2a12, 8.0, 0.0))
+        }
+        for h in 0i32..4i32 {
+            let y = match h { 0 => 71.0, 1 => 96.0, 2 => 119.0, _ => 141.0 }
+            let t = 7.4 - h.to_f32() * 0.7
+            block(mut b, vec3(x, y, z), 20.0, t, 5.4 - h.to_f32() * 0.5, o)
+            for k in 0i32..9i32 {
+                block(mut b, vec3(x - 8.0 + k.to_f32() * 2.0, y, z), 0.5, t * 0.86, 6.0 - h.to_f32() * 0.5, o)
+            }
+            for k in 0i32..2i32 {
+                let s = k.to_f32() * 2.0 - 1.0
+                quad(mut b, vec3(x + s * 9.6, y - t * 0.5, z - 1.6), vec3(x + s * 9.6, y - t * 0.5, z + 1.6), vec3(x + s * 6.0, y - t * 0.5, z + 1.6), vec3(x + s * 9.6, y - t * 0.5 - 4.0, z - 1.6), o)
+            }
+        }
+        for k in 0i32..2i32 {
+            // Bracing below the roadway
+            let s = k.to_f32() * 2.0 - 1.0
+            rod(mut b, vec3(x - s * 11.0, 8.0, z), vec3(x + s * 11.0, 38.0, z), 0.9, o)
+        }
+    }
+    // Stiffening truss, walkways and rails
+    let n = 100i32
+    let z0 = BRIDGE_A - 6.0
+    let z1 = BRIDGE_B + 6.0
+    for i in 0i32..n {
+        let a = z0 + (z1 - z0) * i.to_f32() / n.to_f32()
+        let d = z0 + (z1 - z0) * (i + 1).to_f32() / n.to_f32()
+        let ya = deck_height(a)
+        let yd = deck_height(d)
+        for j in 0i32..2i32 {
+            let s = j.to_f32() * 2.0 - 1.0
+            let e = x + s * 11.9
+            let deep = 6.2
+            rod(mut b, vec3(e, ya - 0.7, a), vec3(e, yd - 0.7, d), 0.42, o)
+            rod(mut b, vec3(e, ya - deep, a), vec3(e, yd - deep, d), 0.42, o)
+            rod(mut b, vec3(e, ya - 0.7, a), vec3(e, ya - deep, a), 0.2, o)
+            if i % 2 == 0 { rod(mut b, vec3(e, ya - deep, a), vec3(e, yd - 0.7, d), 0.22, o) } else { rod(mut b, vec3(e, ya - 0.7, a), vec3(e, yd - deep, d), 0.22, o) }
+            // Sidewalk slab and pedestrian rail
+            quad(mut b, vec3(x + s * 9.2, ya + 0.16, a), vec3(x + s * 11.8, ya + 0.16, a), vec3(x + s * 11.8, yd + 0.16, d), vec3(x + s * 9.2, yd + 0.16, d), coat(0xffffff, 93.0, 0.4))
+            quad(mut b, vec3(x + s * 9.2, ya, a), vec3(x + s * 9.2, ya + 0.16, a), vec3(x + s * 9.2, yd + 0.16, d), vec3(x + s * 9.2, yd, d), coat(0xffffff, 94.0, 0.4))
+            rod(mut b, vec3(x + s * 11.75, ya + 1.36, a), vec3(x + s * 11.75, yd + 1.36, d), 0.07, o)
+            rod(mut b, vec3(x + s * 9.15, ya + 0.86, a), vec3(x + s * 9.15, yd + 0.86, d), 0.08, o)
+            for k in 0i32..8i32 {
+                let f = k.to_f32() / 8.0
+                let y = ya + (yd - ya) * f
+                let z = a + (d - a) * f
+                block(mut b, vec3(x + s * 11.75, y + 0.72, z), 0.045, 1.28, 0.12, o)
+            }
+            if i % 4 == 0 {
+                // Deck lamps
+                let p = vec3(x + s * 9.6, ya, a)
+                rod(mut b, p, p + rise(7.4), 0.1, o)
+                rod(mut b, p + rise(7.4), p + rise(7.8) - dx(s * 1.7), 0.07, o)
+                block(mut b, p + rise(7.72) - dx(s * 1.9), 0.8, 0.2, 0.4, o)
+                block(mut b, p + rise(7.58) - dx(s * 1.9), 0.62, 0.09, 0.32, coat(0xffb765, 8.0, 0.0))
+            }
+        }
+        quad(mut b, vec3(x - 11.9, ya - 1.1, a), vec3(x + 11.9, ya - 1.1, a), vec3(x + 11.9, yd - 1.1, d), vec3(x - 11.9, yd - 1.1, d), coat(0x6d655c, 2.0, 0.3))
+        if i % 2 == 0 { rod(mut b, vec3(x - 11.9, ya - 6.2, a), vec3(x + 11.9, yd - 6.2, d), 0.2, o) } else { rod(mut b, vec3(x + 11.9, ya - 6.2, a), vec3(x - 11.9, yd - 6.2, d), 0.2, o) }
+    }
+    for j in 0i32..2i32 {
+        let e = x + (j.to_f32() * 2.0 - 1.0) * 12.6
+        let mut last = vec3(e, deck_height(z0) + 2.0, z0)
+        for i in 1i32..97i32 {
+            let z = z0 + (z1 - z0) * i.to_f32() / 96.0
+            let y = cable_height(z)
+            let p = vec3(e, y, z)
+            rod(mut b, last, p, 0.46, o)
+            let deck = deck_height(z)
+            if y > deck + 2.0 && abs(z - ta) > 4.0 && abs(z - tb) > 4.0 {
+                rod(mut b, p, vec3(e, deck - 0.6, z), 0.055, o)
+            }
+            last = p
+        }
+    }
+    // Arched approach over the fort, and anchorages
+    for i in 0i32..2i32 {
+        let z = if i == 0 { 936.0 } else { 1872.0 }
+        block(mut b, vec3(x, deck_height(z) * 0.5 - 4.0, z), 27.0, deck_height(z) + 5.0, 10.0, coat(0xb0a798, 104.0, 0.3))
+    }
+}
+
+fn cable_height(z: f32) -> f32 {
+    let ta = 1096.0
+    let tb = 1714.0
+    if z < ta {
+        let t = (z - BRIDGE_A + 6.0) / (ta - BRIDGE_A + 6.0)
+        return deck_height(z) + 2.0 + (148.0 - DECK - 2.0) * t * t * (0.55 + 0.45 * t)
+    }
+    if z > tb {
+        let t = (BRIDGE_B + 6.0 - z) / (BRIDGE_B + 6.0 - tb)
+        return deck_height(z) + 2.0 + (148.0 - DECK - 2.0) * t * t * (0.55 + 0.45 * t)
+    }
+    let t = (z - (ta + tb) * 0.5) / ((tb - ta) * 0.5)
+    DECK + 3.4 + (148.0 - DECK - 3.4) * t * t
+}
+
+fn bay_bridge(mut b: [f32]) {
+    // Western span: four towers, twin decks, running off toward Yerba Buena
+    let steel = coat(0xb9bec1, 1.0, 0.4)
+    let a = vec2(640.0, 246.0)
+    let d = unit2(vec2(0.76, 0.65))
+    let s = vec2(d.y, -d.x)
+    let total = 1500.0
+    let deck = 47.0
+    for i in 0i32..5i32 {
+        let t = 190.0 + i.to_f32() * 270.0
+        let c = a + d * t
+        for j in 0i32..2i32 {
+            let q = c + s * ((j.to_f32() * 2.0 - 1.0) * 9.5)
+            rod(mut b, up3(q, -4.0), up3(q, 122.0), 1.9, steel)
+        }
+        if i != 2 {
+            for k in 0i32..5i32 {
+                let y0 = 12.0 + k.to_f32() * 22.0
+                rod(mut b, up3(c - s * 9.5, y0), up3(c + s * 9.5, y0 + 21.0), 0.6, steel)
+                rod(mut b, up3(c + s * 9.5, y0), up3(c - s * 9.5, y0 + 21.0), 0.6, steel)
+                rod(mut b, up3(c - s * 9.5, y0 + 22.0), up3(c + s * 9.5, y0 + 22.0), 0.8, steel)
+            }
+        } else {
+            solid(mut b, up3(c, 38.0), vec3(s.x, 0.0, s.y) * 12.0, rise(44.0), vec3(d.x, 0.0, d.y) * 12.0, coat(0xa9a59b, 104.0, 0.3))
+        }
+        block(mut b, up3(c, 2.0), 34.0, 9.0, 30.0, coat(0x9c968a, 2.0, 0.3))
+    }
+    let n = 76i32
+    for i in 0i32..n {
+        let t0 = total * i.to_f32() / n.to_f32()
+        let t1 = total * (i + 1).to_f32() / n.to_f32()
+        let rampy = 12.0 + (deck - 12.0) * smooth(-40.0, 160.0, t0)
+        let rampz = 12.0 + (deck - 12.0) * smooth(-40.0, 160.0, t1)
+        let p = a + d * t0
+        let q = a + d * t1
+        for k in 0i32..2i32 {
+            let y = 0.0 - k.to_f32() * 7.4
+            let w = s * 9.6
+            quad(mut b, up3(p - w, rampy + y), up3(p + w, rampy + y), up3(q + w, rampz + y), up3(q - w, rampz + y), coat(0x5c5d5c, 1.0, 0.3))
+            for j in 0i32..2i32 {
+                let e = s * ((j.to_f32() * 2.0 - 1.0) * 9.6)
+                rod(mut b, up3(p + e, rampy + y), up3(q + e, rampz + y), 0.5, steel)
+                if k == 0 {
+                    if i % 2 == 0 { rod(mut b, up3(p + e, rampy), up3(q + e, rampz - 7.4), 0.3, steel) } else { rod(mut b, up3(p + e, rampy - 7.4), up3(q + e, rampz), 0.3, steel) }
+                }
+            }
+        }
+        for j in 0i32..2i32 {
+            let e = s * ((j.to_f32() * 2.0 - 1.0) * 9.6)
+            let y0 = span_cable(t0)
+            let y1 = span_cable(t1)
+            rod(mut b, up3(p + e, y0), up3(q + e, y1), 0.42, steel)
+            if y0 > rampy + 1.0 { rod(mut b, up3(p + e, y0), up3(p + e, rampy), 0.07, steel) }
+            // The Bay Lights
+            block(mut b, up3(p + e, (y0 + rampy) * 0.5), 0.35, max(0.4, (y0 - rampy) * 0.9), 0.35, coat(0xe8f1ff, 88.0, 0.0))
+        }
+    }
+    // Yerba Buena Island
+    let c = a + d * 1590.0
+    lathe(mut b, up3(c, -6.0), [vec2(210.0, 0.0), vec2(170.0, 22.0), vec2(96.0, 58.0), vec2(36.0, 80.0), vec2(0.0, 84.0)], 22, coat(0x7f9a66, 95.0, 0.4))
+}
+
+fn span_cable(t: f32) -> f32 {
+    let i = clamp(((t - 190.0) / 270.0).floor(), -1.0, 4.0)
+    if t < 190.0 { return 14.0 + 108.0 * (t / 190.0) * (t / 190.0) }
+    if i > 3.5 { return max(48.0, 122.0 - (t - 1270.0) * 0.34) }
+    let u = ((t - 190.0) - i * 270.0) / 135.0 - 1.0
+    52.0 + 70.0 * u * u
+}
+
+fn monument(mut b: [f32], i: i32) {
+    let p = site(i)
+    let g = terrain(p.x, p.y)
+    let white = coat(0xe8e2d4, 114.0, 0.4)
+    match i {
+        0 => golden_gate(mut b),
+        1 => {
+            // Transamerica Pyramid: quartz-white slopes, twin fins, lit crown
+            let y = g
+            let q = p
+            let skin = coat(0xe6e1d5, 104.0, 0.23)
+            prism(mut b, q, 26.0, 4, PI * 0.25, y + 6.0, y + 148.0, 0.27, skin, 14.0, 38.0)
+            prism(mut b, q, 7.0, 4, PI * 0.25, y + 148.0, y + 184.0, 0.05, coat(0xcfd2d2, 112.0, 0.2), 1.0, 1.0)
+            prism(mut b, q, 25.0, 4, PI * 0.25, y, y + 6.0, 1.0, coat(0xd8d2c4, 109.0, 0.3), 8.0, 1.0)
+            for k in 0i32..2i32 {
+                let s = k.to_f32() * 2.0 - 1.0
+                quad(mut b, vec3(q.x + s * 15.4, y + 74.0, q.y - 3.0), vec3(q.x + s * 15.4, y + 74.0, q.y + 3.0), vec3(q.x + s * 7.6, y + 151.0, q.y + 2.4), vec3(q.x + s * 7.6, y + 151.0, q.y - 2.4), white)
+                quad(mut b, vec3(q.x + s * 11.4, y + 74.0, q.y - 3.0), vec3(q.x + s * 15.4, y + 74.0, q.y - 3.0), vec3(q.x + s * 7.6, y + 151.0, q.y - 2.4), vec3(q.x + s * 5.0, y + 151.0, q.y - 2.4), white)
+                quad(mut b, vec3(q.x + s * 11.4, y + 74.0, q.y + 3.0), vec3(q.x + s * 15.4, y + 74.0, q.y + 3.0), vec3(q.x + s * 7.6, y + 151.0, q.y + 2.4), vec3(q.x + s * 5.0, y + 151.0, q.y + 2.4), white)
+            }
+            for k in 0i32..20i32 {
+                let a = k.to_f32() * TAU / 20.0
+                rod(mut b, up3(q, y) + north(a) * 24.0, up3(q, y + 6.4) + north(a + 0.157) * 19.0, 0.5, white)
+                rod(mut b, up3(q, y) + north(a) * 24.0, up3(q, y + 6.4) + north(a - 0.157) * 19.0, 0.5, white)
+            }
+            block(mut b, up3(q, y + 183.0), 1.0, 3.6, 1.0, coat(0xfff1cf, 8.0, 0.0))
+        },
+        2 => {
+            // Coit Tower on Telegraph Hill
+            let y = g
+            lathe(mut b, up3(p, y - 1.0), [vec2(13.0, 0.0), vec2(13.0, 1.4), vec2(8.6, 1.4), vec2(8.6, 6.4), vec2(5.6, 6.5), vec2(5.3, 40.0), vec2(5.6, 40.4), vec2(5.6, 50.0), vec2(5.9, 50.2), vec2(5.9, 51.4), vec2(4.9, 51.4), vec2(4.9, 48.4), vec2(0.0, 48.4)], 28, white)
+            for k in 0i32..14i32 {
+                let a = k.to_f32() * TAU / 14.0
+                rod(mut b, up3(p, y + 5.0) + north(a) * 5.62, up3(p, y + 39.0) + north(a) * 5.36, 0.36, white)
+                solid(mut b, up3(p, y + 45.0) + north(a) * 5.55, east(a) * 0.62, rise(2.6), north(a) * 0.14, coat(0x20262b, 5.0, 0.0))
+            }
+        },
+        3 => {
+            // Salesforce Tower: a rounded square tapering to a lit crown
+            let y = g
+            for k in 0i32..12i32 {
+                let f0 = k.to_f32() / 12.0
+                let f1 = (k + 1).to_f32() / 12.0
+                let r0 = 25.0 * (1.0 - 0.42 * f0 * f0 * f0)
+                let r1 = 25.0 * (1.0 - 0.42 * f1 * f1 * f1)
+                let crown = k > 9
+                prism(mut b, p, r0, 16, 0.6435 + PI * 0.0625, y + 218.0 * f0, y + 218.0 * f1, r1 / r0, if crown { coat(0xc3cdd3, 112.0, 0.2) } else { coat(0xb9c3c8, 105.0, 0.62) }, 6.0, 4.6)
+                if crown { prism(mut b, p, r0 * 1.004, 16, 0.6435 + PI * 0.0625, y + 218.0 * f0, y + 218.0 * f1, r1 / r0, coat(0xd9e4f5, 88.0, 0.0), 6.0, 4.6) }
+            }
+            disc(mut b, p, 14.4, 16, y + 217.6, coat(0x8d9092, 120.0, 0.4))
+            prism(mut b, p, 25.6, 16, 0.6435 + PI * 0.0625, y, y + 8.0, 1.0, coat(0x9aa3a6, 109.0, 0.4), 4.0, 1.0)
+        },
+        4 => {
+            // Ferry Building: arcade, pitched nave and the clock tower
+            let x = vec2(-0.41, 0.912)
+            let n = vec2(0.912, 0.41)
+            let y = 3.1
+            let c = p + n * 6.0
+            hall(mut b, c, x, 124.0, 25.0, y - 2.0, y + 11.6, coat(0xcfc6b2, 103.0, 0.35), 34.0, 3.0, coat(0x8b8880, 120.0, 0.4))
+            hall(mut b, c, x, 118.0, 11.0, y + 11.6, y + 15.4, coat(0xb9c4bf, 105.0, 0.4), 40.0, 1.0, coat(0x5f6a66, 121.0, 0.4))
+            for s in 0i32..15i32 {
+                let q = c + x * (s.to_f32() * 8.2 - 57.4)
+                solid(mut b, up3(q - n * 12.9, y + 4.6), vec3(x.x, 0.0, x.y) * 0.8, rise(6.4), vec3(n.x, 0.0, n.y) * 0.5, white)
+            }
+            let t = p - n * 1.0
+            let turn = 0.4224
+            prism(mut b, t, 7.0, 4, turn + PI * 0.25, y, y + 40.0, 0.96, coat(0xd4cbb7, 103.0, 0.35), 3.0, 9.0)
+            prism(mut b, t, 7.3, 4, turn + PI * 0.25, y + 40.0, y + 41.4, 1.0, white, 1.0, 1.0)
+            prism(mut b, t, 5.7, 4, turn + PI * 0.25, y + 41.4, y + 49.0, 0.95, white, 1.0, 1.0)
+            prism(mut b, t, 4.3, 4, turn + PI * 0.25, y + 49.0, y + 56.0, 0.9, white, 1.0, 1.0)
+            prism(mut b, t, 2.9, 8, turn, y + 56.0, y + 61.0, 0.8, white, 1.0, 1.0)
+            prism(mut b, t, 2.2, 8, turn, y + 61.0, y + 66.0, 0.05, coat(0x7e8c86, 1.0, 0.4), 1.0, 1.0)
+            rod(mut b, up3(t, y + 65.0), up3(t, y + 74.0), 0.1, coat(0xdddddd, 1.0, 0.0))
+            for k in 0i32..4i32 {
+                let a = turn + k.to_f32() * PI * 0.5
+                let o = up3(t, y + 34.6) + north(a) * 4.92
+                let r = east(a)
+                for j in 0i32..20i32 {
+                    let u0 = j.to_f32() * TAU / 20.0
+                    let u1 = (j + 1).to_f32() * TAU / 20.0
+                    three(mut b, o, o + r * (wave(u0) * 2.9) + rise(cosine(u0) * 2.9), o + r * (wave(u1) * 2.9) + rise(cosine(u1) * 2.9), north(a), coat(0xf4edd9, 88.0, 0.0), vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0))
+                }
+                rod(mut b, o + north(a) * 0.08, o + north(a) * 0.08 + rise(2.2), 0.13, coat(0x151515, 1.0, 0.0))
+                rod(mut b, o + north(a) * 0.08, o + north(a) * 0.08 + r * 1.3 - rise(0.8), 0.15, coat(0x151515, 1.0, 0.0))
+            }
+        },
+        5 => {
+            // City Hall: granite wings, drum, ribbed gilded dome and lantern
+            let y = g + 0.1
+            let x = vec2(0.0, 1.0)
+            let stone = coat(0xd9d2c3, 103.0, 0.2)
+            hall(mut b, p, x, 41.0, 48.0, y - 2.0, y + 20.0, stone, 14.0, 5.0, coat(0x9b9a92, 120.0, 0.4))
+            hall(mut b, p, x, 24.0, 54.0, y - 2.0, y + 22.5, stone, 8.0, 5.0, coat(0x9b9a92, 120.0, 0.4))
+            for k in 0i32..2i32 {
+                let s = k.to_f32() * 2.0 - 1.0
+                for j in 0i32..8i32 {
+                    let q = vec2(p.x + s * 28.6, p.y - 9.8 + j.to_f32() * 2.8)
+                    rod(mut b, up3(q, y + 5.0), up3(q, y + 18.0), 0.62, white)
+                }
+                block(mut b, vec3(p.x + s * 28.4, y + 2.4, p.y), 4.4, 5.0, 24.0, white)
+                block(mut b, vec3(p.x + s * 28.4, y + 19.2, p.y), 4.0, 2.4, 24.0, white)
+                three(mut b, vec3(p.x + s * 30.3, y + 20.4, p.y - 12.2), vec3(p.x + s * 30.3, y + 20.4, p.y + 12.2), vec3(p.x + s * 30.3, y + 25.0, p.y), vec3(s, 0.0, 0.0), white, vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0))
+            }
+            lathe(mut b, up3(p, y + 21.0), [vec2(12.6, 0.0), vec2(12.6, 3.0), vec2(9.4, 3.0), vec2(9.4, 15.0), vec2(11.0, 15.2), vec2(11.0, 16.6), vec2(9.8, 16.6), vec2(9.8, 20.4)], 32, white)
+            for k in 0i32..24i32 {
+                let a = k.to_f32() * TAU / 24.0
+                rod(mut b, up3(p, y + 24.0) + north(a) * 10.6, up3(p, y + 36.0) + north(a) * 10.6, 0.42, white)
+            }
+            lathe(mut b, up3(p, y + 41.4), [vec2(9.7, 0.0), vec2(9.4, 3.4), vec2(8.4, 7.0), vec2(6.6, 10.4), vec2(4.2, 13.0), vec2(2.4, 14.2)], 32, coat(0x60706e, 121.0, 0.3))
+            for k in 0i32..16i32 {
+                let a = k.to_f32() * TAU / 16.0
+                let c = up3(p, y + 41.4)
+                let gold = coat(0xd8a63c, 6.0, 0.0)
+                rod(mut b, c + north(a) * 9.8, c + north(a) * 9.5 + rise(3.5), 0.2, coat(0xc89632, 4.0, 0.0))
+                rod(mut b, c + north(a) * 9.5 + rise(3.5), c + north(a) * 6.7 + rise(10.5), 0.2, coat(0xc89632, 4.0, 0.0))
+                rod(mut b, c + north(a) * 6.7 + rise(10.5), c + north(a) * 2.5 + rise(14.3), 0.2, coat(0xc89632, 4.0, 0.0))
+            }
+            lathe(mut b, up3(p, y + 55.4), [vec2(2.7, 0.0), vec2(2.4, 0.6), vec2(1.9, 0.7), vec2(1.9, 5.0), vec2(2.4, 5.2), vec2(1.6, 6.2), vec2(0.5, 8.4), vec2(0.12, 13.0)], 14, coat(0xd0a040, 4.0, 0.0))
+        },
+        6 => {
+            // Sutro Tower: three waisted legs and a trident of masts
+            let red = coat(0xc24a30, 1.0, 0.4)
+            let pale = coat(0xe6e1d8, 1.0, 0.4)
+            let ring = [0.0, 24.0, 52.0, 78.0, 102.0, 122.0]
+            let wide = [19.0, 14.0, 9.6, 8.4, 9.6, 11.4]
+            for k in 0i32..3i32 {
+                let a = k.to_f32() * TAU / 3.0 + 0.4
+                for j in 0i32..5i32 {
+                    let c = if j % 2 == 0 { red } else { pale }
+                    let y0 = g - 1.0 + ring[j]
+                    let y1 = g - 1.0 + ring[j + 1]
+                    let q0 = up3(p, y0) + north(a) * wide[j]
+                    let q1 = up3(p, y1) + north(a) * wide[j + 1]
+                    rod(mut b, q0, q1, 1.25, c)
+                    let e0 = up3(p, y0) + north(a + TAU / 3.0) * wide[j]
+                    let e1 = up3(p, y1) + north(a + TAU / 3.0) * wide[j + 1]
+                    rod(mut b, q1, e1, 0.7, c)
+                    rod(mut b, q0, e1, 0.3, c)
+                    rod(mut b, e0, q1, 0.3, c)
+                }
+                let q = up3(p, g + 121.0) + north(a) * 11.4
+                rod(mut b, q, q + rise(42.0), 0.55, if k == 1 { pale } else { red })
+                rod(mut b, q + rise(42.0), q + rise(56.0), 0.2, pale)
+                block(mut b, q + rise(57.0), 0.9, 0.9, 0.9, coat(0xff2412, 8.0, 0.0))
+            }
+            hall(mut b, p, vec2(1.0, 0.0), 16.0, 11.0, g - 1.0, g + 5.0, coat(0xa7a095, 104.0, 0.4), 5.0, 1.0, coat(0x8b8880, 120.0, 0.4))
+        },
+        7 => {
+            // Palace of Fine Arts: rotunda and curving colonnade by the lagoon
+            let y = g
+            let ochre = coat(0xc99b6f, 114.0, 0.3)
+            let rose = coat(0xb87a58, 114.0, 0.3)
+            for k in 0i32..8i32 {
+                let a = (k.to_f32() + 0.5) * TAU / 8.0
+                let c = up3(p, y) + north(a) * 13.0
+                solid(mut b, c + rise(7.6), east(a) * 2.2, rise(8.4), north(a) * 1.9, ochre)
+                for s in 0i32..2i32 {
+                    let e = c + north(a) * 3.0 + east(a) * ((s.to_f32() * 2.0 - 1.0) * 1.7)
+                    rod(mut b, e, e + rise(14.0), 0.72, rose)
+                }
+                let m = a + TAU / 16.0
+                solid(mut b, up3(p, y + 16.4) + north(m) * 12.4, east(m) * 5.2, rise(2.2), north(m) * 1.9, ochre)
+                quad(mut b, up3(p, y + 13.0) + north(m) * 12.4 - east(m) * 3.2, up3(p, y + 14.4) + north(m) * 12.4, up3(p, y + 14.4) + north(m) * 12.4, up3(p, y + 14.4) + north(m) * 12.4 - east(m) * 3.2, ochre)
+                solid(mut b, up3(p, y + 21.0) + north(m) * 11.4, east(m) * 4.7, rise(2.6), north(m) * 0.9, rose)
+            }
+            lathe(mut b, up3(p, y + 18.4), [vec2(15.4, 0.0), vec2(15.2, 0.7), vec2(12.4, 0.8), vec2(12.4, 5.4), vec2(13.2, 5.6), vec2(13.0, 6.4), vec2(12.0, 8.2), vec2(9.8, 11.6), vec2(6.4, 14.2), vec2(2.8, 15.5), vec2(0.0, 15.8)], 32, coat(0xb98a62, 114.0, 0.6))
+            for k in 0i32..26i32 {
+                let a = PI * 0.62 + k.to_f32() * PI * 0.76 / 25.0
+                if k < 11 || k > 14 {
+                    for s in 0i32..2i32 {
+                        let e = up3(p, y) + north(a) * (32.0 + s.to_f32() * 6.0)
+                        rod(mut b, e, e + rise(11.0), 0.62, rose)
+                    }
+                    solid(mut b, up3(p, y + 11.9) + north(a) * 35.0, east(a) * 1.75, rise(0.9), north(a) * 4.2, ochre)
+                    if k % 4 == 1 { solid(mut b, up3(p, y + 14.6) + north(a) * 35.0, east(a) * 1.5, rise(1.9), north(a) * 1.9, ochre) }
+                }
+            }
+            disc(mut b, p, 20.0, 24, y + 0.16, coat(0xffffff, 98.0, 0.4))
+            for k in 0i32..20i32 {
+                let a0 = 0.0 - PI * 0.55 + k.to_f32() * PI * 1.1 / 20.0
+                let a1 = 0.0 - PI * 0.55 + (k + 1).to_f32() * PI * 1.1 / 20.0
+                let q0 = up3(p, y + 0.14)
+                quad(mut b, q0 + north(a0) * 21.0, q0 + north(a1) * 21.0, q0 + north(a1) * 40.0, q0 + north(a0) * 40.0, coat(0xffffff, 99.0, 0.4))
+            }
+        },
+        8 => bay_bridge(mut b),
+        9 => {
+            // Alcatraz: cellhouse, lighthouse, water tower
+            let y = grade(p.x, p.y)
+            hall(mut b, p + vec2(-8.0, 0.0), vec2(1.0, 0.0), 78.0, 22.0, y - 6.0, y + 11.0, coat(0xc9c0a9, 101.0, 0.4), 26.0, 3.0, coat(0x9c9684, 120.0, 0.4))
+            hall(mut b, p + vec2(-70.0, 6.0), vec2(1.0, 0.0), 44.0, 14.0, y - 22.0, y - 4.0, coat(0xb9ae98, 102.0, 0.4), 14.0, 4.0, coat(0x9c9684, 120.0, 0.4))
+            hall(mut b, p + vec2(66.0, -8.0), vec2(1.0, 0.0), 30.0, 13.0, y - 24.0, y - 6.0, coat(0xb9ae98, 104.0, 0.4), 12.0, 4.0, coat(0x9c9684, 120.0, 0.4))
+            let l = p + vec2(40.0, -3.0)
+            lathe(mut b, up3(l, y - 4.0), [vec2(3.0, 0.0), vec2(2.1, 26.0), vec2(2.9, 26.2), vec2(2.9, 27.2), vec2(1.6, 27.2)], 10, white)
+            lathe(mut b, up3(l, y + 23.2), [vec2(1.5, 0.0), vec2(1.5, 2.4), vec2(0.0, 3.6)], 10, coat(0xfff0c0, 8.0, 0.0))
+            let w = p + vec2(-104.0, -4.0)
+            let wy = grade(w.x, w.y)
+            for k in 0i32..6i32 {
+                let a = k.to_f32() * TAU / 6.0
+                rod(mut b, up3(w, wy - 1.0) + north(a) * 4.6, up3(w, wy + 15.0) + north(a) * 3.4, 0.24, coat(0xb9b2a4, 1.0, 0.3))
+            }
+            lathe(mut b, up3(w, wy + 15.0), [vec2(0.0, 0.0), vec2(4.4, 0.4), vec2(4.4, 7.0), vec2(0.0, 9.2)], 16, coat(0xd9d2c0, 1.0, 0.3))
+        },
+        10 => {
+            // Oracle Park: brick bowl open to the cove, seats, light masts
+            let y = 3.1
+            let turn = 0.6435
+            for k in 0i32..26i32 {
+                let a = turn + 0.5 + k.to_f32() * (TAU - 1.7) / 26.0
+                let d = turn + 0.5 + (k + 1).to_f32() * (TAU - 1.7) / 26.0
+                let c = up3(p, y)
+                let r0 = 41.0
+                wall_band(mut b, p + vec2(wave(d), cosine(d)) * r0, p + vec2(wave(a), cosine(a)) * r0, vec2(wave(a), cosine(a)), y, y + 17.0, coat(0x9a5a45, 102.0, 0.4), 3.0, 0.0, 4.0)
+                for t in 0i32..2i32 {
+                    let f = t.to_f32()
+                    quad(mut b, c + north(a) * (25.0 + f * 6.0) + rise(1.0 + f * 8.0), c + north(d) * (25.0 + f * 6.0) + rise(1.0 + f * 8.0), c + north(d) * (34.0 + f * 7.0) + rise(8.0 + f * 10.5), c + north(a) * (34.0 + f * 7.0) + rise(8.0 + f * 10.5), coat(0x2f5a49, 1.0, 0.3))
+                }
+                if k % 5 == 2 {
+                    let q = c + north(a) * 40.0
+                    rod(mut b, q + rise(15.0), q + rise(33.0), 0.4, coat(0xb9bdbd, 1.0, 0.3))
+                    solid(mut b, q + rise(34.5), east(a) * 4.2, rise(2.2), north(a) * 0.4, coat(0x9ba0a0, 1.0, 0.3))
+                    solid(mut b, q + rise(34.5) - north(a) * 0.5, east(a) * 3.9, rise(1.9), north(a) * 0.05, coat(0xf2f6ff, 8.0, 0.0))
+                }
+            }
+            disc(mut b, p, 27.0, 30, y + 0.22, coat(0xffffff, 95.0, 0.1))
+            disc(mut b, p - vec2(wave(turn), cosine(turn)) * 12.0, 9.5, 16, y + 0.26, coat(0xffffff, 96.0, 0.1))
+        },
+        11 => {
+            // Grace Cathedral
+            let y = g + 0.1
+            let stone = coat(0xc7bfae, 103.0, 0.3)
+            hall(mut b, p, vec2(1.0, 0.0), 47.0, 15.0, y - 2.0, y + 17.0, stone, 14.0, 4.0, coat(0x6d6a63, 121.0, 0.4))
+            hall(mut b, p + vec2(-8.0, 0.0), vec2(0.0, 1.0), 30.0, 11.0, y - 2.0, y + 15.0, stone, 9.0, 4.0, coat(0x6d6a63, 121.0, 0.4))
+            for k in 0i32..2i32 {
+                let c = p + vec2(20.0, (k.to_f32() * 2.0 - 1.0) * 7.0)
+                hall(mut b, c, vec2(1.0, 0.0), 7.4, 7.4, y - 2.0, y + 29.0, stone, 2.0, 7.0, coat(0x9b9a92, 120.0, 0.4))
+                for j in 0i32..4i32 {
+                    let e = c + vec2((j % 2).to_f32() * 6.6 - 3.3, (j / 2).to_f32() * 6.6 - 3.3)
+                    prism(mut b, e, 0.9, 4, PI * 0.25, y + 29.0, y + 33.0, 0.05, white, 1.0, 1.0)
+                }
+            }
+            prism(mut b, p + vec2(-8.0, 0.0), 1.9, 8, 0.0, y + 17.0, y + 46.0, 0.04, coat(0x6f8279, 1.0, 0.4), 1.0, 1.0)
+        },
+        12 => {
+            // Dutch Windmill
+            lathe(mut b, up3(p, g - 0.5), [vec2(7.0, 0.0), vec2(6.7, 4.0), vec2(5.0, 6.0), vec2(3.7, 17.0)], 12, coat(0x4d5b47, 121.0, 0.4))
+            lathe(mut b, up3(p, g + 16.5), [vec2(4.1, 0.0), vec2(3.8, 2.2), vec2(0.0, 5.2)], 12, coat(0x5b4a3a, 121.0, 0.4))
+            let hub = vec3(p.x - 5.2, g + 17.4, p.y)
+            for k in 0i32..4i32 {
+                let a = k.to_f32() * PI * 0.5 + 0.5
+                let d = vec3(0.0, wave(a), cosine(a))
+                let e = vec3(0.0, cosine(a), 0.0 - wave(a))
+                rod(mut b, hub, hub + d * 13.6, 0.2, coat(0xe9e4da, 1.0, 0.4))
+                for j in 0i32..12i32 {
+                    let q = hub + d * (2.4 + j.to_f32() * 0.95)
+                    rod(mut b, q, q + e * 1.9, 0.05, coat(0xe9e4da, 1.0, 0.4))
+                }
+                rod(mut b, hub + d * 2.4 + e * 1.9, hub + d * 13.0 + e * 1.9, 0.07, coat(0xe9e4da, 1.0, 0.4))
+            }
+        },
+        13 => {
+            // Conservatory of Flowers
+            let glass = coat(0xf4f6f2, 101.0, 0.15)
+            hall(mut b, p, vec2(1.0, 0.0), 58.0, 9.0, g - 1.0, g + 5.0, glass, 26.0, 2.0, coat(0xe9efec, 112.0, 0.3))
+            lathe(mut b, up3(p, g), [vec2(9.0, 0.0), vec2(9.0, 5.0), vec2(8.6, 7.4), vec2(6.6, 10.6), vec2(3.0, 12.8), vec2(1.6, 13.2), vec2(1.6, 15.2), vec2(0.0, 17.0)], 24, coat(0xeef4f2, 1.0, 0.3))
+            for k in 0i32..2i32 {
+                lathe(mut b, up3(p + vec2((k.to_f32() * 2.0 - 1.0) * 26.0, 0.0), g), [vec2(6.4, 0.0), vec2(6.4, 4.8), vec2(5.4, 7.0), vec2(2.4, 8.8), vec2(0.0, 9.6)], 20, coat(0xeef4f2, 1.0, 0.3))
+            }
+        },
+        14 => {
+            // Chase Center
+            lathe(mut b, up3(p, 1.0), [vec2(39.0, 0.0), vec2(39.0, 6.0), vec2(41.0, 6.2), vec2(41.4, 16.0), vec2(38.0, 19.4), vec2(0.0, 22.6)], 40, coat(0xe6e6e2, 1.0, 0.5))
+            for k in 0i32..60i32 {
+                let a = k.to_f32() * TAU / 60.0
+                rod(mut b, up3(p, 7.6) + north(a) * 41.3, up3(p, 16.8) + north(a + 0.05) * 41.6, 0.28, coat(0xc3c8c9, 1.0, 0.5))
+            }
+        },
+        15 => {
+            // Pier 39: gabled sheds on a deck, sea lion floats
+            pier(mut b, vec2(178.0, 916.0), unit2(vec2(0.18, 1.0)), 96.0, 34.0, 0)
+            for k in 0i32..7i32 {
+                let q = vec2(150.0 - (k % 3).to_f32() * 9.0, 948.0 + (k / 3).to_f32() * 12.0)
+                block(mut b, up3(q, 0.5), 6.6, 0.5, 6.6, coat(0x8b7a62, 47.0, 0.4))
+                for j in 0i32..5i32 {
+                    let e = up3(q, 1.0) + vec3(rand(k * 5 + j) * 5.0 - 2.5, 0.0, rand(k * 7 + j + 3) * 5.0 - 2.5)
+                    let a = rand(k * 9 + j) * TAU
+                    lathe(mut b, e, [vec2(0.42, 0.0), vec2(0.36, 0.45), vec2(0.16, 0.9), vec2(0.0, 1.15)], 7, coat(0x4a382b, 4.0, 0.2))
+                    rod(mut b, e + rise(0.2), e + north(a) * 1.4 + rise(0.1), 0.24, coat(0x4a382b, 4.0, 0.2))
+                }
+            }
+        },
+        16 => {
+            // Waterfront observation wheel
+            let y = 4.2
+            pier(mut b, vec2(-30.0, 940.0), vec2(0.0, 1.0), 44.0, 30.0, 3)
+            let c = vec3(-30.0, y + 24.0, 966.0)
+            let steel = coat(0xf0f0ee, 1.0, 0.3)
+            for s in 0i32..2i32 {
+                let z = dz(s.to_f32() * 3.0 - 1.5)
+                for k in 0i32..36i32 {
+                    let a = k.to_f32() * TAU / 36.0
+                    let d = (k + 1).to_f32() * TAU / 36.0
+                    let p0 = c + z + vec3(wave(a) * 21.0, cosine(a) * 21.0, 0.0)
+                    let p1 = c + z + vec3(wave(d) * 21.0, cosine(d) * 21.0, 0.0)
+                    rod(mut b, p0, p1, 0.16, steel)
+                    rod(mut b, c + z * 0.6, p0, 0.05, steel)
+                    block(mut b, p0, 0.3, 0.3, 0.3, coat(if k % 3 == 0 { 0xff4fa0 } else if k % 3 == 1 { 0x55c8ff } else { 0xffe08a }, 8.0, 0.0))
+                }
+                for k in 0i32..2i32 {
+                    rod(mut b, c + z * 1.5, vec3(c.x + (k.to_f32() * 2.0 - 1.0) * 10.0, y, c.z + z.z * 3.0), 0.36, steel)
+                }
+            }
+            for k in 0i32..18i32 {
+                let a = k.to_f32() * TAU / 18.0
+                let q = c + vec3(wave(a) * 21.0, cosine(a) * 21.0 - 1.7, 0.0)
+                block(mut b, q, 1.7, 2.0, 1.9, coat(0x30414c, 5.0, 0.0))
+                block(mut b, q + rise(1.05), 1.8, 0.16, 2.0, steel)
+                block(mut b, q - rise(1.05), 1.8, 0.16, 2.0, steel)
+            }
+        },
+        17 => {
+            // Ghirardelli Square
+            let y = terrain(p.x, p.y - 30.0)
+            let q = vec2(p.x, p.y - 34.0)
+            block(mut b, up3(q, y + 24.0), 30.0, 0.5, 0.5, coat(0x3a3a3a, 1.0, 0.0))
+        },
+        18 => {
+            // Dewey Monument, Union Square
+            let y = g + 0.16
+            block(mut b, up3(p, y + 0.6), 7.0, 1.2, 7.0, white)
+            block(mut b, up3(p, y + 2.0), 4.0, 2.0, 4.0, white)
+            lathe(mut b, up3(p, y + 3.0), [vec2(1.3, 0.0), vec2(1.0, 0.6), vec2(0.86, 19.0), vec2(1.4, 20.0), vec2(1.4, 20.8), vec2(0.0, 20.8)], 18, white)
+            rod(mut b, up3(p, y + 23.8), up3(p, y + 26.8), 0.36, coat(0x5c7a6a, 1.0, 0.5))
+            rod(mut b, up3(p, y + 26.0), up3(p, y + 27.4) + dx(1.2), 0.12, coat(0x5c7a6a, 1.0, 0.5))
+        },
+        19 => {
+            // Cliff House above Ocean Beach
+            let q = vec2(p.x + 26.0, p.y)
+            let y = terrain(q.x, q.y)
+            hall(mut b, q, vec2(0.0, 1.0), 34.0, 15.0, y - 9.0, y + 5.0, coat(0xe9e6dc, 106.0, 0.3), 14.0, 3.0, coat(0xa8a59b, 120.0, 0.4))
+        },
+        20 => {
+            // Dragon Gate at Grant and Bush
+            let y = grade(p.x, p.y)
+            let green = coat(0x2f6b4f, 122.0, 0.4)
+            for k in 0i32..4i32 {
+                let x = p.x + [-8.6, -4.6, 4.6, 8.6][k]
+                block(mut b, vec3(x, y + 2.9, p.y), 0.9, 5.8, 1.1, coat(0xb7b2a4, 114.0, 0.3))
+            }
+            for k in 0i32..3i32 {
+                let x = p.x + (k.to_f32() - 1.0) * 6.6
+                let w = if k == 1 { 9.8 } else { 4.8 }
+                let h = y + if k == 1 { 7.4 } else { 5.9 }
+                block(mut b, vec3(x, h - 0.5, p.y), w, 0.9, 0.7, coat(0xa3261d, 4.0, 0.2))
+                for s in 0i32..2i32 {
+                    let z = (s.to_f32() * 2.0 - 1.0)
+                    quad(mut b, vec3(x - w * 0.56, h, p.y + z * 1.7), vec3(x + w * 0.56, h, p.y + z * 1.7), vec3(x + w * 0.44, h + 1.3, p.y), vec3(x - w * 0.44, h + 1.3, p.y), green)
+                }
+            }
+        },
+        21 => {
+            // Fort Point beneath the bridge arch
+            hall(mut b, p + vec2(0.0, 12.0), vec2(1.0, 0.0), 40.0, 22.0, -2.0, 12.0, coat(0x8a4d3b, 102.0, 0.2), 12.0, 3.0, coat(0x8d8a82, 120.0, 0.3))
+        },
+        22 => ship(mut b, p, 0.5),
+        23 => {
+            for k in 0i32..16i32 {
+                let q = p + vec2(rand(k * 3) * 1500.0 - 300.0, rand(k * 5 + 1) * 420.0 - 200.0)
+                if inland(q.x, q.y) < -40.0 { yacht(mut b, q, k) }
+            }
+        },
+        24 => {
+            // 555 California: serrated carnelian granite
+            let y = g
+            for k in 0i32..3i32 {
+                let r = 21.0 - k.to_f32() * 2.4
+                prism(mut b, p, r, 8, 0.39, y + if k == 0 { 0.0 } else { 100.0 + k.to_f32() * 18.0 - 18.0 }, y + 118.0 + k.to_f32() * 18.0, 1.0, coat(0x5d4438, 106.0, 0.1), 9.0, if k == 0 { 31.0 } else { 5.0 })
+                disc(mut b, p, r, 8, y + 118.0 + k.to_f32() * 18.0, coat(0x55504a, 120.0, 0.2))
+            }
+        },
+        25 => {
+            // Strawberry Hill falls
+            for k in 0i32..14i32 {
+                let a = rand(k) * TAU
+                block(mut b, vec3(p.x + 27.0 + wave(a) * 3.0, terrain(p.x + 27.0, p.y) + rand(k + 3) * 3.0, p.y + cosine(a) * 3.0), 2.4, 2.0, 2.2, coat(0xffffff, 97.0, 0.4))
+            }
+        },
+        _ => {
+            // Japanese Tea Garden pagoda
+            for k in 0i32..5i32 {
+                let r = 4.0 - k.to_f32() * 0.5
+                let y = g + k.to_f32() * 2.9
+                prism(mut b, p, r, 4, PI * 0.25, y, y + 2.2, 1.0, coat(0xa53222, 4.0, 0.3), 1.0, 1.0)
+                prism(mut b, p, r + 1.7, 4, PI * 0.25, y + 2.1, y + 3.1, 0.5, coat(0x3f4a44, 122.0, 0.3), 5.0, 2.0)
+            }
+            rod(mut b, up3(p, g + 14.0), up3(p, g + 19.0), 0.12, coat(0xc89632, 4.0, 0.0))
+        },
+    }
+}
+
+fn ship(mut b: [f32], p: vec2, a: f32) {
+    let d = vec2(wave(a), cosine(a))
+    let r = vec2(d.y, -d.x)
+    let o = up3(p, 0.0)
+    let f = vec3(d.x, 0.0, d.y)
+    let x = vec3(r.x, 0.0, r.y)
+    let hull = coat(0x23405f, 4.0, 0.3)
+    solid(mut b, o + rise(2.6), x * 10.0, rise(5.0), f * 74.0, hull)
+    for k in 0i32..2i32 {
+        let s = k.to_f32() * 2.0 - 1.0
+        quad(mut b, o + f * 74.0 + x * (s * 10.0) - rise(2.4), o + f * 88.0 - rise(2.4), o + f * 92.0 + rise(9.0), o + f * 74.0 + x * (s * 10.0) + rise(7.6), hull)
+    }
+    solid(mut b, o - f * 60.0 + rise(16.0), x * 9.0, rise(9.0), f * 6.0, coat(0xe9e7df, 106.0, 0.3))
+    for i in 0i32..11i32 {
+        for j in 0i32..4i32 {
+            let n = 2 + (rand(i * 7 + j) * 4.0).trunc_i32()
+            for k in 0i32..n {
+                let c = match (rand(i * 31 + j * 7 + k) * 6.0).trunc_i32() { 0 => 0xb5442c, 1 => 0x2f5f86, 2 => 0x5c6b58, 3 => 0xd8d5cc, 4 => 0xc98b2a, _ => 0x7a3b33 }
+                solid(mut b, o + f * (i.to_f32() * 11.4 - 46.0) + x * (j.to_f32() * 4.6 - 6.9) + rise(9.0 + k.to_f32() * 2.7), x * 2.2, rise(1.3), f * 5.4, coat(c, 112.0, 0.3))
+            }
+        }
+    }
+}
+
+fn yacht(mut b: [f32], p: vec2, k: i32) {
+    let a = rand(k + 40) * TAU
+    let f = north(a)
+    let r = east(a)
+    let o = up3(p, 0.3)
+    let h = 8.0 + rand(k + 9) * 5.0
+    let hull = coat(0xf2efe6, 4.0, 0.3)
+    for s in 0i32..2i32 {
+        let x = r * (s.to_f32() * 2.0 - 1.0)
+        quad(mut b, o - f * 4.0 + x * 1.2 - rise(0.6), o + f * 1.5 + x * 1.3 - rise(0.6), o + f * 1.5 + x * 1.5 + rise(0.8), o - f * 4.2 + x * 1.4 + rise(0.7), hull)
+        quad(mut b, o + f * 1.5 + x * 1.3 - rise(0.6), o + f * 5.0 - rise(0.4), o + f * 5.8 + rise(1.0), o + f * 1.5 + x * 1.5 + rise(0.8), hull)
+    }
+    solid(mut b, o + rise(0.75), r * 1.3, rise(0.05), f * 4.0, coat(0xb08a5a, 47.0, 0.3))
+    solid(mut b, o + rise(1.1) - f * 0.4, r * 0.8, rise(0.4), f * 1.6, hull)
+    rod(mut b, o, o + rise(h), 0.09, coat(0xd0d0cc, 1.0, 0.0))
+    three(mut b, o + rise(1.9) - f * 0.1, o + rise(1.9) - f * 4.0, o + rise(h) - f * 0.1, r, coat(0xf4f1e8, 1.0, 0.4), vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0))
+    three(mut b, o + rise(1.2) + f * 5.2, o + rise(1.4) + f * 0.2, o + rise(h * 0.88), r, coat(0xf4f1e8, 1.0, 0.4), vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0))
+}
+
+// Finger piers: timber deck on piles and a shed with an arched headhouse
+fn pier(mut b: [f32], p: vec2, d: vec2, len: f32, w: f32, kind: i32) {
+    let r = vec2(d.y, -d.x)
+    let y = 3.0
+    let c = p + d * (len * 0.5)
+    let x3 = vec3(r.x, 0.0, r.y)
+    let z3 = vec3(d.x, 0.0, d.y)
+    solid(mut b, up3(c, y - 0.35), x3 * (w * 0.5), rise(0.4), z3 * (len * 0.5), coat(0xb9b2a4, 93.0, 0.4))
+    let rows = (len / 9.0).trunc_i32()
+    for i in 0i32..rows {
+        for j in 0i32..4i32 {
+            let q = p + d * (4.0 + i.to_f32() * 9.0) + r * ((j.to_f32() / 3.0 - 0.5) * (w - 1.0))
+            rod(mut b, up3(q, -5.0), up3(q, y - 0.5), 0.26, coat(0x4c4036, 124.0, 0.4))
+        }
+    }
+    if kind == 3 { return }
+    let hw = w - 7.0
+    let shed = p + d * (len * 0.54)
+    let tint = if kind == 0 { 0xb7c4c9 } else if kind == 1 { 0xd9d2c0 } else { 0xc9d0cc }
+    hall(mut b, shed, d, len * 0.84, hw, y, y + 6.6, coat(tint, if kind == 0 { 100.0 } else { 106.0 }, 0.3), (len / 6.0).round(), 2.0, coat(0x8f8d86, 120.0, 0.4))
+    for s in 0i32..2i32 {
+        let e = r * ((s.to_f32() * 2.0 - 1.0) * hw * 0.5)
+        let a = shed - d * (len * 0.42)
+        let f = shed + d * (len * 0.42)
+        quad(mut b, up3(a + e, y + 6.6), up3(f + e, y + 6.6), up3(f, y + 10.4), up3(a, y + 10.4), coat(0x7c8587, 112.0, 0.4))
+    }
+    let front = p + d * (len * 0.12 - 3.0)
+    for s in 0i32..2i32 {
+        let q = shed + d * ((s.to_f32() * 2.0 - 1.0) * len * 0.42)
+        three(mut b, up3(q - r * (hw * 0.5), y + 6.6), up3(q + r * (hw * 0.5), y + 6.6), up3(q, y + 10.4), z3 * (s.to_f32() * 2.0 - 1.0), coat(tint, 1.0, 0.3), vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.5, 1.0))
+    }
+    if kind > 0 {
+        // Bulkhead building with its tall central arch
+        let stone = coat(0xddd6c6, 103.0, 0.4)
+        hall(mut b, front, r, w + 9.0, 7.0, y - 2.0, y + 9.6, stone, 10.0, 2.0, coat(0x9b978c, 120.0, 0.4))
+        solid(mut b, up3(front - d * 1.0, y + 7.2), x3 * 5.6, rise(7.0), z3 * 3.0, coat(0xddd6c6, 1.0, 0.4))
+        solid(mut b, up3(front - d * 4.05, y + 3.4), x3 * 3.4, rise(3.4), z3 * 0.08, coat(0x2b2f31, 1.0, 0.2))
+        for k in 0i32..10i32 {
+            let t = k.to_f32() * PI / 10.0
+            let g = up3(front - d * 4.08, y + 6.8)
+            three(mut b, g, g + x3 * (cosine(t) * 3.4) + rise(wave(t) * 3.4), g + x3 * (cosine(t + PI * 0.1) * 3.4) + rise(wave(t + PI * 0.1) * 3.4), z3 * -1.0, coat(0x2b2f31, 1.0, 0.2), vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0))
+        }
+    }
+}
+
+fn wharves(mut b: [f32], tile: i32) {
+    // Piers fan out along the Embarcadero, odd numbers north of the Ferry Building.
+    for i in 0i32..19i32 {
+        let along = 40.0 + i.to_f32() * 52.0
+        let mut left = along
+        let mut a = drive_pt(2, 2)
+        let mut p = a
+        let mut n = vec2(1.0, 0.0)
+        for k in 3i32..11i32 {
+            let q = drive_pt(2, k)
+            let len = (q - a).len()
+            if left >= 0.0 && left < len {
+                let d = (q - a) * (1.0 / len)
+                p = a + d * left
+                n = vec2(-d.y, d.x)
+                left = -1.0
+            } else if left >= 0.0 {
+                left -= len
+            }
+            a = q
+        }
+        let q = p + n * 27.0
+        let gap = (q - site(4)).len()
+        if left < 0.0 && gap > 92.0 && tile_at(q.x, q.y) == tile && inland(q.x + n.x * 60.0, q.y + n.y * 60.0) < -8.0 {
+            pier(mut b, q, n, 78.0 + rand(i) * 22.0, 25.0 + rand(i + 5) * 6.0, 1 + i % 2)
+        }
+    }
+}

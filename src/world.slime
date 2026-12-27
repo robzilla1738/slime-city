@@ -1,0 +1,237 @@
+// Tile assembly and the compact vertex stream used by the city meshes.
+@export("raise_tile")
+pub fn raise_tile(t: Net, id: i32, level: i32, mut lots: [Lot], mut b: [f32]) {
+    b[0] = 1.0
+    let tx = id % TILE_X
+    let tz = id / TILE_X
+    let detail = level > 0
+    for i in 0i32..t.links {
+        let e = t.edges[i]
+        let m = (t.nodes[e.a].p + t.nodes[e.b].p) * 0.5
+        if tile_at(m.x, m.y) == id {
+            if detail { wires(mut b, t, i) } else { pave_edge(mut b, t, i) }
+            verge(mut b, t, i, detail)
+        }
+    }
+    if !detail {
+        for i in 0i32..t.count {
+            let p = t.nodes[i].p
+            if tile_at(p.x, p.y) == id { junction(mut b, t, i) }
+        }
+        terrain_tile(mut b, tx, tz)
+        for i in 0i32..MONUMENTS {
+            let p = site(i)
+            if tile_at(p.x, p.y) == id { monument(mut b, i) }
+        }
+        wharves(mut b, id)
+    }
+    forest(mut b, tx, tz, detail)
+    for i in 0i32..BLOCKS {
+        if t.home[i] == id {
+            let k = block_zone(i)
+            let s = tidy(block_poly(i))
+            let w = walk_width(k)
+            if !detail { sidewalk(mut b, s, w) }
+            if open_block(k) {
+                square(mut b, i, detail)
+            } else {
+                let rim = shrink(s, w)
+                if !detail && rim.n > 2 { carpet(mut b, rim, 14.0, 0.14, coat(0xffffff, if k == LANDMARK { 98.0 } else { 93.0 }, 0.4)) }
+                let n = parcel(i, mut lots)
+                for j in 0i32..n {
+                    if detail { trimmings(mut b, lots[j], rim) } else { building(mut b, lots[j], rim) }
+                }
+            }
+        }
+    }
+}
+
+// Distant shores and the sea, one mesh for the whole map.
+@export("raise_sea")
+pub fn raise_sea(mut b: [f32]) {
+    b[0] = 1.0
+    let c = coat(0xffffff, 99.0, 0.4)
+    let up = vec3(0.0, 1.0, 0.0)
+    for j in 0i32..24i32 {
+        for i in 0i32..24i32 {
+            let x = i.to_f32() * 600.0 - 7600.0
+            let z = j.to_f32() * 600.0 - 6800.0
+            face(mut b, vec3(x, 0.0, z), vec3(x + 600.0, 0.0, z), vec3(x + 600.0, 0.0, z + 600.0), vec3(x, 0.0, z + 600.0), up, c, vec2(x, z), vec2(x + 600.0, z), vec2(x + 600.0, z + 600.0), vec2(x, z + 600.0))
+        }
+    }
+    // East Bay hills, Tiburon and the peninsula ridge beyond the city limits
+    for ring in 0i32..3i32 {
+        let r = 3300.0 + ring.to_f32() * 1100.0
+        for i in 0i32..180i32 {
+            let a = TAU * i.to_f32() / 180.0
+            let d = TAU * (i + 1).to_f32() / 180.0
+            let p = vec3(-500.0, 0.0, 400.0)
+            let ha = far_hills(a, ring)
+            let hd = far_hills(d, ring)
+            if ha + hd > 6.0 {
+                let q0 = p + north(a) * r - rise(30.0)
+                let q1 = p + north(d) * r - rise(30.0)
+                let e0 = p + north(a) * (r + 700.0) + rise(ha)
+                let e1 = p + north(d) * (r + 700.0) + rise(hd)
+                let mut n = unit(cross(q1 - q0, e0 - q0))
+                if n.y < 0.0 { n = n * -1.0 }
+                let g = coat(if ring == 0 { 0xa8b69a } else { 0x9ab0b0 }, 95.0, 0.4)
+                face(mut b, q0, q1, e1, e0, n, g, vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0))
+            }
+        }
+    }
+    // South San Francisco runs on past the last street.
+    for i in 0i32..260i32 {
+        let x = -1800.0 + rand(i * 3) * 2450.0
+        let z = -1150.0 - rand(i * 5 + 1) * 1500.0
+        let w = 22.0 + rand(i * 7) * 34.0
+        let y = max(3.0, hills(x, max(z, -1100.0)) * smooth(-2800.0, -1100.0, z))
+        block(mut b, vec3(x, y + 3.0, z), w, 16.0 + rand(i) * 6.0, w * 0.8, coat(stucco_paint(i), 1.0, 0.4))
+    }
+    for j in 0i32..20i32 {
+        for i in 0i32..32i32 {
+            let x0 = -1935.0 + i.to_f32() * 84.0
+            let z0 = -1130.0 - j.to_f32() * 90.0
+            let f0 = smooth(-2900.0, -1100.0, z0)
+            let f1 = smooth(-2900.0, -1100.0, z0 - 90.0)
+            let y0 = hills(x0, -1100.0) * f0 + 1.0
+            let y1 = hills(x0 + 84.0, -1100.0) * f0 + 1.0
+            let y2 = hills(x0 + 84.0, -1100.0) * f1 + 1.0
+            let y3 = hills(x0, -1100.0) * f1 + 1.0
+            quad(mut b, vec3(x0, y0, z0), vec3(x0 + 84.0, y1, z0), vec3(x0 + 84.0, y2, z0 - 90.0), vec3(x0, y3, z0 - 90.0), coat(0x9a9a90, 95.0, 0.4))
+        }
+    }
+}
+
+fn far_hills(a: f32, ring: i32) -> f32 {
+    let e = wave(a)
+    let n = cosine(a)
+    // Open ocean to the west and through the Golden Gate
+    let west = smooth(-0.62, -0.2, e)
+    let k = ring.to_f32()
+    let h = 60.0 + 95.0 * k + 46.0 * wave(a * 11.0 + k * 2.1) + 28.0 * wave(a * 23.0 + k) + 14.0 * wave(a * 47.0 + 2.0)
+    let marin = smooth(0.7, 0.95, n) * 160.0
+    let gate = if ring == 0 { smooth(0.42, 0.62, abs(e)) } else { 1.0 }
+    max(0.0, (h * (0.4 + 0.6 * smooth(-0.1, 0.7, e)) + marin) * max(west, smooth(0.80, 0.95, n)) * gate * if n < -0.75 { 0.4 } else { 1.0 })
+}
+
+// Repack to 28 bytes a vertex and share quad corners. Returns the vertex
+// count; the index count goes to box[6] after the bounds.
+@export("pack")
+pub fn pack(b: [f32], mut f: [f32], mut w: [i32], mut idx: [i32], mut box: [f32]) -> i32 {
+    let end = (b[0].trunc_i32() - 1) / 12
+    let mut n = 0i32
+    let mut m = 0i32
+    let mut i = 0i32
+    let mut lo = vec3(99999.0, 99999.0, 99999.0)
+    let mut hi = vec3(-99999.0, -99999.0, -99999.0)
+    while i + 2 < end {
+        let k = 1 + i * 12
+        // Quads arrive as a, b, c, c, d, a.
+        let quad = i + 5 < end && same(b, k + 24, k + 36) && same(b, k, k + 60)
+        let count = if quad { 4i32 } else { 3i32 }
+        for j in 0i32..count {
+            let s = k + 12 * if j == 3 { 4 } else { j }
+            let o = n + j
+            f[o * 5] = b[s]
+            f[o * 5 + 1] = b[s + 1]
+            f[o * 5 + 2] = b[s + 2]
+            f[o * 5 + 3] = b[s + 10]
+            f[o * 5 + 4] = b[s + 11]
+            lo = vec3(min(lo.x, b[s]), min(lo.y, b[s + 1]), min(lo.z, b[s + 2]))
+            hi = vec3(max(hi.x, b[s]), max(hi.y, b[s + 1]), max(hi.z, b[s + 2]))
+            let mat = (b[s + 9] + 0.0005).floor()
+            w[o * 2] = byte(b[s + 3] * 127.0) | byte(b[s + 4] * 127.0) << 8 | byte(b[s + 5] * 127.0) << 16 | byte(mat) << 24
+            w[o * 2 + 1] = shade8(b[s + 6]) | shade8(b[s + 7]) << 8 | shade8(b[s + 8]) << 16 | shade8(b[s + 9] - mat) << 24
+        }
+        idx[m] = n
+        idx[m + 1] = n + 1
+        idx[m + 2] = n + 2
+        m += 3
+        if quad {
+            idx[m] = n + 2
+            idx[m + 1] = n + 3
+            idx[m + 2] = n
+            m += 3
+        }
+        n += count
+        i += if quad { 6 } else { 3 }
+    }
+    box[0] = lo.x
+    box[1] = lo.y
+    box[2] = lo.z
+    box[3] = hi.x
+    box[4] = hi.y
+    box[5] = hi.z
+    box[6] = m.to_f32()
+    n
+}
+
+fn same(b: [f32], p: i32, q: i32) -> bool {
+    b[p] == b[q] && b[p + 1] == b[q + 1] && b[p + 2] == b[q + 2] && b[p + 10] == b[q + 10] && b[p + 11] == b[q + 11]
+}
+
+fn byte(v: f32) -> i32 {
+    v.round().trunc_i32() & 255
+}
+
+fn shade8(v: f32) -> i32 {
+    clamp(v * 255.0 + 0.5, 0.0, 255.0).trunc_i32()
+}
+
+// Tileable noise: broad fbm, fine fbm, cell distance, white.
+@export("weave")
+pub fn weave(mut out: [i32]) {
+    let n = 256i32
+    for y in 0i32..n {
+        for x in 0i32..n {
+            let a = octaves(x, y, 8, 11)
+            let c = octaves(x, y, 24, 57)
+            let mut best = 9.0
+            let u = x.to_f32() / 16.0
+            let v = y.to_f32() / 16.0
+            let i0 = u.floor().trunc_i32()
+            let j0 = v.floor().trunc_i32()
+            for j in 0i32..3i32 {
+                for i in 0i32..3i32 {
+                    let ci = i0 + i - 1
+                    let cj = j0 + j - 1
+                    let k = ((cj + 16) % 16) * 16 + (ci + 16) % 16
+                    let p = vec2(ci.to_f32() + rand(k * 2 + 900), cj.to_f32() + rand(k * 2 + 901))
+                    best = min(best, (p - vec2(u, v)).len())
+                }
+            }
+            out[y * n + x] = shade8(a) | shade8(c) << 8 | shade8(min(1.0, best * 0.8)) << 16 | shade8(rand(y * n + x)) << 24
+        }
+    }
+}
+
+fn octaves(x: i32, y: i32, cells: i32, seed: i32) -> f32 {
+    let mut sum = 0.0
+    let mut amp = 0.5
+    let mut c = cells
+    for o in 0i32..4i32 {
+        let u = x.to_f32() * c.to_f32() / 256.0
+        let v = y.to_f32() * c.to_f32() / 256.0
+        let i = u.floor().trunc_i32()
+        let j = v.floor().trunc_i32()
+        let a = u - i.to_f32()
+        let d = v - j.to_f32()
+        let s = a * a * (3.0 - 2.0 * a)
+        let t = d * d * (3.0 - 2.0 * d)
+        let q = seed + o * 1000
+        let h00 = rand((j % c) * 131 + i % c + q * 7919)
+        let h10 = rand((j % c) * 131 + (i + 1) % c + q * 7919)
+        let h01 = rand(((j + 1) % c) * 131 + i % c + q * 7919)
+        let h11 = rand(((j + 1) % c) * 131 + (i + 1) % c + q * 7919)
+        sum += amp * ((h00 + (h10 - h00) * s) * (1.0 - t) + (h01 + (h11 - h01) * s) * t)
+        amp *= 0.5
+        c *= 2
+    }
+    clamp((sum / 0.9375 - 0.5) * 1.55 + 0.5, 0.0, 1.0)
+}
+
+@export("found")
+pub fn found(mut t: Net, mut s: [Span]) {
+    build_net(mut t, mut s)
+}

@@ -1,0 +1,654 @@
+// San Francisco at roughly one third scale. +X is east, +Z is north, metres.
+// Three street systems share one elevation: the northern and southern grid
+// ("A"), the South of Market grid turned 36.87 degrees onto Market ("B"),
+// and free polylines such as Columbus, the Embarcadero and the park drives.
+const A_COLS: i32 = 33
+const A_ROWS: i32 = 29
+const B_COLS: i32 = 15
+const B_ROWS: i32 = 11
+const DIVISION: f32 = -494.0
+const SEA: f32 = 0.0
+
+fn ax(i: i32) -> f32 {
+    match i {
+        0 => -1870.0, 1 => -1770.0, 2 => -1670.0, 3 => -1570.0, 4 => -1470.0,
+        5 => -1380.0, 6 => -1290.0, 7 => -1204.0, 8 => -1120.0, 9 => -1040.0,
+        10 => -964.0, 11 => -888.0, 12 => -812.0, 13 => -736.0, 14 => -660.0,
+        15 => -584.0, 16 => -504.0, 17 => -432.0, 18 => -360.0, 19 => -288.0,
+        20 => -216.0, 21 => -144.0, 22 => -72.0, 23 => 0.0, 24 => 72.0,
+        25 => 138.0, 26 => 204.0, 27 => 276.0, 28 => 348.0, 29 => 420.0,
+        30 => 492.0, 31 => 564.0, _ => 640.0,
+    }
+}
+
+fn az(j: i32) -> f32 {
+    match j {
+        0 => -985.0, 1 => -910.0, 2 => -840.0, 3 => -770.0, 4 => -700.0,
+        5 => -630.0, 6 => -560.0, 7 => -494.0, 8 => -428.0, 9 => -364.0,
+        10 => -300.0, 11 => -236.0, 12 => -172.0, 13 => -108.0, 14 => -44.0,
+        15 => 20.0, 16 => 84.0, 17 => 148.0, 18 => 212.0, 19 => 276.0,
+        20 => 340.0, 21 => 404.0, 22 => 470.0, 23 => 536.0, 24 => 602.0,
+        25 => 668.0, 26 => 740.0, 27 => 812.0, _ => 884.0,
+    }
+}
+
+// Curb-to-curb half widths.
+fn ax_half(i: i32) -> f32 {
+    match i {
+        0 => 9.5, 4 => 10.0, 15 => 11.0, 8 => 8.0, _ => 7.0,
+    }
+}
+
+fn az_half(j: i32) -> f32 {
+    match j {
+        0 => 9.5, 6 => 8.0, 15 => 9.5, 25 => 9.0, 27 => 8.5, _ => 7.0,
+    }
+}
+
+// Numbered streets line up with the northern streets where both meet Market.
+fn bu(i: i32) -> f32 {
+    match i {
+        0 => -630.0, 1 => -540.0, 2 => -450.0, 3 => -360.0, 4 => -270.0,
+        5 => -180.0, 6 => -90.0, 7 => 0.0, 8 => 90.0, 9 => 172.5,
+        10 => 255.0, 11 => 345.0, 12 => 435.0, 13 => 525.0, _ => 615.0,
+    }
+}
+
+fn bv(j: i32) -> f32 {
+    match j {
+        0 => 0.0, 1 => 84.0, 2 => 164.0, 3 => 244.0, 4 => 324.0, 5 => 394.0,
+        6 => 460.0, 7 => 528.0, 8 => 606.0, 9 => 684.0, _ => 762.0,
+    }
+}
+
+fn bv_half(j: i32) -> f32 {
+    match j {
+        0 => 11.0, 3 => 8.0, 7 => 9.5, _ => 7.5,
+    }
+}
+
+fn along(p: vec2) -> f32 {
+    0.8 * p.x + 0.6 * p.y
+}
+
+fn aside(p: vec2) -> f32 {
+    0.6 * p.x - 0.8 * p.y
+}
+
+fn market(u: f32, v: f32) -> vec2 {
+    vec2(0.8 * u + 0.6 * v, 0.6 * u - 0.8 * v)
+}
+
+// The South of Market system covers the wedge between Market and Division.
+fn soma(x: f32, z: f32) -> bool {
+    z > DIVISION && 0.6 * x - 0.8 * z > 0.0
+}
+
+fn col_of(x: f32) -> i32 {
+    let mut lo = 0
+    let mut hi = A_COLS - 1
+    while hi - lo > 1 {
+        let m = (lo + hi) / 2
+        if x >= ax(m) { lo = m } else { hi = m }
+    }
+    lo
+}
+
+fn row_of(z: f32) -> i32 {
+    let mut lo = 0
+    let mut hi = A_ROWS - 1
+    while hi - lo > 1 {
+        let m = (lo + hi) / 2
+        if z >= az(m) { lo = m } else { hi = m }
+    }
+    lo
+}
+
+fn step_line(x: f32, x0: f32, z0: f32, x1: f32, z1: f32) -> f32 {
+    z0 + (z1 - z0) * clamp((x - x0) / (x1 - x0), 0.0, 1.0)
+}
+
+// Northern shoreline from Ocean Beach to the Ferry Building.
+fn coast_north(x: f32) -> f32 {
+    if x < -1650.0 {
+        if x < -1800.0 { return step_line(x, -1960.0, 380.0, -1800.0, 560.0) }
+        return step_line(x, -1800.0, 560.0, -1650.0, 660.0)
+    }
+    if x < -1480.0 { return step_line(x, -1650.0, 660.0, -1480.0, 968.0) }
+    if x < -1200.0 { return step_line(x, -1480.0, 968.0, -1200.0, 912.0) }
+    if x < -800.0 { return step_line(x, -1200.0, 912.0, -800.0, 936.0) }
+    if x < -600.0 { return step_line(x, -800.0, 936.0, -600.0, 960.0) }
+    if x < -430.0 { return step_line(x, -600.0, 960.0, -430.0, 916.0) }
+    if x < 60.0 { return step_line(x, -430.0, 916.0, 60.0, 945.0) }
+    if x < 250.0 { return step_line(x, 60.0, 945.0, 250.0, 905.0) }
+    if x < 400.0 { return step_line(x, 250.0, 905.0, 400.0, 790.0) }
+    if x < 500.0 { return step_line(x, 400.0, 790.0, 500.0, 650.0) }
+    if x < 562.0 { return step_line(x, 500.0, 650.0, 562.0, 530.0) }
+    step_line(x, 562.0, 530.0, 604.0, 420.0)
+}
+
+// Eastern shoreline from the Ferry Building past Mission Bay.
+fn coast_east(z: f32) -> f32 {
+    if z > 300.0 { return step_line(z, 300.0, 655.0, 420.0, 604.0) }
+    if z > 150.0 { return step_line(z, 150.0, 700.0, 300.0, 655.0) }
+    if z > 0.0 { return step_line(z, 0.0, 715.0, 150.0, 700.0) }
+    if z > -160.0 { return step_line(z, -160.0, 700.0, 0.0, 715.0) }
+    if z > -260.0 { return step_line(z, -260.0, 692.0, -160.0, 700.0) }
+    if z > -352.0 { return step_line(z, -352.0, 650.0, -260.0, 692.0) }
+    if z > -420.0 { return step_line(z, -420.0, 676.0, -352.0, 650.0) }
+    if z > -560.0 { return step_line(z, -560.0, 735.0, -420.0, 676.0) }
+    step_line(z, -1040.0, 735.0, -560.0, 735.0)
+}
+
+const OCEAN: f32 = -1935.0
+
+// Distance inland, positive on dry land. Good near the coast, where it matters.
+fn inland(x: f32, z: f32) -> f32 {
+    let north = if x > 604.0 { (420.0 - z) * 0.86 + 40.0 } else { (coast_north(x) - z) * 0.86 }
+    let east = if z > 420.0 { 604.0 - x } else { coast_east(z) - x }
+    let city = min(min(x - OCEAN, north), min(east, z + 1180.0))
+    let marin = min(z - 1838.0 - 0.1 * abs(x + 1500.0), min(900.0 - abs(x + 1500.0), 2600.0 - z))
+    let rock = 74.0 - vec2((x + 450.0) * 0.52, z - 1420.0).len()
+    max(city, max(marin, rock))
+}
+
+fn mound(x: f32, z: f32, cx: f32, cz: f32, h: f32, r: f32) -> f32 {
+    let a = x - cx
+    let b = z - cz
+    let q = 1.0 - (a * a + b * b) / (r * r)
+    if q > 0.0 { h * q * q } else { 0.0 }
+}
+
+// Natural ground before the streets are cut into it.
+fn hills(x: f32, z: f32) -> f32 {
+    if z > 1200.0 {
+        // Marin headlands and Alcatraz.
+        let rock = mound(x * 0.52, z, -234.0, 1420.0, 34.0, 105.0)
+        let marin = mound(x, z, -1700.0, 2120.0, 150.0, 420.0) + mound(x, z, -1240.0, 2170.0, 118.0, 380.0) + mound(x, z, -1480.0, 2420.0, 160.0, 420.0) + mound(x, z, -2050.0, 2200.0, 140.0, 460.0)
+        return 2.5 + rock + marin + 34.0 * smooth(1838.0, 1905.0, z)
+    }
+    let mut h = 3.2
+    if x > -420.0 {
+        h += mound(x, z, -130.0, 245.0, 45.0, 262.0)
+        h += mound(x, z, 165.0, 640.0, 44.0, 172.0)
+        h += mound(x, z, 548.0, 120.0, 8.0, 150.0)
+        h += mound(x, z, 215.0, -770.0, 40.0, 262.0)
+        h += mound(x, z, -190.0, -1120.0, 52.0, 290.0)
+    }
+    if x < 60.0 && x > -560.0 {
+        h += mound(x, z, -262.0, 520.0, 49.0, 286.0)
+    }
+    if x < -300.0 {
+        h += mound(x, z, -1040.0, 335.0, 47.0, 330.0)
+        h += mound(x, z, -780.0, 320.0, 42.0, 320.0)
+        h += mound(x, z, -920.0, -130.0, 15.0, 560.0)
+        h += mound(x, z, -690.0, 880.0, 15.0, 130.0)
+        h += mound(x, z, -800.0, -830.0, 40.0, 290.0)
+    }
+    if x < -780.0 {
+        h += mound(x, z, -1002.0, -268.0, 19.0, 150.0)
+        h += mound(x, z, -1162.0, -462.0, 56.0, 176.0)
+        h += mound(x, z, -1247.0, -140.0, 24.0, 200.0)
+        h += mound(x, z, -1080.0, -590.0, 30.0, 190.0)
+        h += mound(x, z, -1206.0, -748.0, 58.0, 170.0)
+        h += mound(x, z, -1200.0, -842.0, 56.0, 170.0)
+        h += mound(x, z, -1222.0, -800.0, 66.0, 380.0)
+        h += mound(x, z, -1330.0, -735.0, 58.0, 240.0)
+    }
+    if x < -1190.0 {
+        h += mound(x, z, -1500.0, -870.0, 42.0, 300.0)
+        h += mound(x, z, -1540.0, -40.0, 17.0, 420.0)
+        h += mound(x, z, -1400.0, 440.0, 48.0, 330.0)
+        h += mound(x, z, -1545.0, 700.0, 34.0, 270.0)
+        h += mound(x, z, -1500.0, 905.0, 24.0, 130.0)
+        h += mound(x, z, -1790.0, 330.0, 44.0, 260.0)
+        h += mound(x, z, -1532.0, -540.0, 21.0, 72.0)
+    }
+    h
+}
+
+// Every cross street is a level landing; the grade is taken up in between.
+fn landing(x: f32, a: f32, b: f32, wa: f32, wb: f32) -> f32 {
+    let t = clamp((x - a - wa) / (b - a - wa - wb), 0.0, 1.0)
+    let e = 0.085
+    let s = if t < e {
+        t * t / (2.0 * e * (1.0 - e))
+    } else if t > 1.0 - e {
+        1.0 - (1.0 - t) * (1.0 - t) / (2.0 * e * (1.0 - e))
+    } else {
+        (t - e * 0.5) / (1.0 - e)
+    }
+    a + (b - a) * s
+}
+
+fn terrace(x: f32, z: f32) -> vec2 {
+    let i = col_of(x)
+    let j = row_of(z)
+    let u = if x < ax(0) || x > ax(A_COLS - 1) { x } else { landing(x, ax(i), ax(i + 1), ax_half(i) + 2.0, ax_half(i + 1) + 2.0) }
+    let v = if z < az(0) || z > az(A_ROWS - 1) { z } else { landing(z, az(j), az(j + 1), az_half(j) + 2.0, az_half(j + 1) + 2.0) }
+    // The warp fades out across Market so both grids meet without a step.
+    let k = if z > DIVISION { smooth(-18.0, -74.0, aside(vec2(x, z))) } else { 1.0 }
+    vec2(x + (u - x) * k, z + (v - z) * k)
+}
+
+const DECK: f32 = 44.0
+const BRIDGE_X: f32 = -1500.0
+const BRIDGE_A: f32 = 930.0
+const BRIDGE_B: f32 = 1880.0
+
+// Distance into open parkland, where no street grid shapes the ground.
+fn wild(x: f32, z: f32) -> f32 {
+    if z > 1000.0 { return 200.0 }
+    let presidio = min(-1204.0 - x, z - 148.0)
+    let peaks = min(min(-1120.0 - x, x + 1380.0), min(z + 910.0, -630.0 - z))
+    let park = min(-1290.0 - x, min(z + 630.0, -428.0 - z))
+    max(presidio, max(peaks, park))
+}
+
+fn natural(x: f32, z: f32) -> f32 {
+    let k = smooth(64.0, 12.0, wild(x, z))
+    if k <= 0.0 { return hills(x, z) }
+    let q = terrace(x, z)
+    hills(x + (q.x - x) * k, z + (q.y - z) * k)
+}
+
+fn terrain(x: f32, z: f32) -> f32 {
+    let mut h = natural(x, z)
+    if wild(x, z) > 0.0 {
+        // Park drives are benched into the slope.
+        let r = drive_near(vec2(x, z))
+        let k = smooth(r.w + 10.0, r.w + 1.0, r.z)
+        if k > 0.0 { h += (natural(r.x, r.y) - h) * k }
+    }
+    let d = inland(x, z)
+    if d > 60.0 { return h }
+    // Seawalls hold the city side level. The west and Crissy shores are sand.
+    let sand = x < -1200.0 || z > 1200.0
+    if sand {
+        let k = smooth(-14.0, if x < -1860.0 { 38.0 } else { 34.0 }, d)
+        -2.4 + (h + 2.4) * k
+    } else if d > -1.0 {
+        3.0 + (h - 3.0) * smooth(0.0, 60.0, d)
+    } else {
+        -5.0
+    }
+}
+
+fn on_bridge(x: f32, z: f32) -> bool {
+    abs(x - BRIDGE_X) < 11.0 && z > BRIDGE_A - 40.0 && z < BRIDGE_B + 40.0
+}
+
+fn deck_height(z: f32) -> f32 {
+    let a = hills(BRIDGE_X, BRIDGE_A - 44.0)
+    let b = hills(BRIDGE_X, BRIDGE_B + 44.0)
+    if z < BRIDGE_A + 60.0 { return a + (DECK - a) * smooth(BRIDGE_A - 44.0, BRIDGE_A + 60.0, z) }
+    if z > BRIDGE_B - 60.0 { return b + (DECK - b) * smooth(BRIDGE_B + 44.0, BRIDGE_B - 60.0, z) }
+    DECK
+}
+
+// Road, sidewalk or bridge deck under a point.
+fn grade(x: f32, z: f32) -> f32 {
+    if on_bridge(x, z) { return deck_height(z) }
+    terrain(x, z)
+}
+
+fn street(x: f32, z: f32) -> vec3 {
+    vec3(x, grade(x, z), z)
+}
+
+fn slope(x: f32, z: f32) -> vec3 {
+    let e = 0.9
+    unit(vec3(grade(x - e, z) - grade(x + e, z), 2.0 * e, grade(x, z - e) - grade(x, z + e)))
+}
+
+// Free polylines. Point counts and coordinates, in drawing order.
+const DRIVES: i32 = 13
+fn drive_len(r: i32) -> i32 {
+    match r {
+        0 => 2, 1 => 2, 2 => 11, 3 => 11, 4 => 4, 5 => 7, 6 => 7,
+        7 => 8, 8 => 8, 9 => 7, 10 => 6, 11 => 6, _ => 5,
+    }
+}
+
+fn drive_half(r: i32) -> f32 {
+    match r {
+        0 => 11.0, 1 => 7.0, 2 => 9.5, 7 => 9.0, 11 => 9.0, _ => 5.5,
+    }
+}
+
+fn drive_pt(r: i32, k: i32) -> vec2 {
+    match r {
+        // Market Street, the Ferry Building to Castro
+        0 => if k == 0 { vec2(576.0, 432.0) } else { vec2(-840.0, -630.0) },
+        // Columbus Avenue
+        1 => if k == 0 { vec2(276.0, 276.0) } else { vec2(-332.0, 884.0) },
+        // The Embarcadero
+        2 => match k {
+            0 => vec2(0.0, 884.0), 1 => vec2(54.0, 914.0), 2 => vec2(237.0, 877.0), 3 => vec2(378.0, 769.0),
+            4 => vec2(474.0, 634.0), 5 => vec2(535.0, 518.0), 6 => vec2(576.0, 409.0), 7 => vec2(627.0, 290.0),
+            8 => vec2(670.0, 144.0), 9 => vec2(685.0, 0.0), _ => vec2(670.4, -157.2),
+        },
+        // Twin Peaks Boulevard
+        3 => match k {
+            0 => vec2(-1120.0, -630.0), 1 => vec2(-1137.0, -672.0), 2 => vec2(-1178.0, -664.0), 3 => vec2(-1212.0, -684.0),
+            4 => vec2(-1163.0, -722.0), 5 => vec2(-1158.0, -772.0), 6 => vec2(-1186.0, -797.0), 7 => vec2(-1238.0, -806.0),
+            8 => vec2(-1246.0, -862.0), 9 => vec2(-1186.0, -896.0), _ => vec2(-1120.0, -910.0),
+        },
+        4 => match k {
+            0 => vec2(-1246.0, -862.0), 1 => vec2(-1300.0, -846.0), 2 => vec2(-1338.0, -886.0), _ => vec2(-1380.0, -910.0),
+        },
+        // John F. Kennedy Drive
+        5 => match k {
+            0 => vec2(-1290.0, -462.0), 1 => vec2(-1376.0, -474.0), 2 => vec2(-1470.0, -466.0), 3 => vec2(-1572.0, -478.0),
+            4 => vec2(-1676.0, -462.0), 5 => vec2(-1778.0, -486.0), _ => vec2(-1870.0, -478.0),
+        },
+        // Martin Luther King Jr. Drive
+        6 => match k {
+            0 => vec2(-1290.0, -596.0), 1 => vec2(-1382.0, -586.0), 2 => vec2(-1470.0, -602.0), 3 => vec2(-1586.0, -604.0),
+            4 => vec2(-1684.0, -582.0), 5 => vec2(-1784.0, -600.0), _ => vec2(-1870.0, -588.0),
+        },
+        // Presidio Parkway to the bridge
+        7 => match k {
+            0 => vec2(-1204.0, 668.0), 1 => vec2(-1290.0, 700.0), 2 => vec2(-1366.0, 752.0), 3 => vec2(-1436.0, 782.0),
+            4 => vec2(-1486.0, 826.0), 5 => vec2(-1500.0, 890.0), 6 => vec2(-1500.0, 930.0), _ => vec2(-1500.0, 1880.0),
+        },
+        // Lincoln Boulevard
+        8 => match k {
+            0 => vec2(-1486.0, 826.0), 1 => vec2(-1546.0, 806.0), 2 => vec2(-1582.0, 716.0), 3 => vec2(-1588.0, 620.0),
+            4 => vec2(-1640.0, 540.0), 5 => vec2(-1676.0, 420.0), 6 => vec2(-1636.0, 280.0), _ => vec2(-1570.0, 148.0),
+        },
+        // Arguello through the Presidio
+        9 => match k {
+            0 => vec2(-1290.0, 148.0), 1 => vec2(-1302.0, 250.0), 2 => vec2(-1346.0, 344.0), 3 => vec2(-1318.0, 446.0),
+            4 => vec2(-1354.0, 552.0), 5 => vec2(-1300.0, 626.0), _ => vec2(-1290.0, 700.0),
+        },
+        // El Camino del Mar at Lands End
+        10 => match k {
+            0 => vec2(-1870.0, 84.0), 1 => vec2(-1872.0, 190.0), 2 => vec2(-1828.0, 292.0), 3 => vec2(-1758.0, 282.0),
+            4 => vec2(-1722.0, 206.0), _ => vec2(-1670.0, 148.0),
+        },
+        // Marin approach and vista loop
+        11 => match k {
+            0 => vec2(-1500.0, 1880.0), 1 => vec2(-1500.0, 1936.0), 2 => vec2(-1462.0, 1972.0), 3 => vec2(-1412.0, 1950.0),
+            4 => vec2(-1404.0, 1900.0), _ => vec2(-1452.0, 1888.0),
+        },
+        _ => match k {
+            0 => vec2(-1500.0, 1936.0), 1 => vec2(-1556.0, 1984.0), 2 => vec2(-1630.0, 1968.0), 3 => vec2(-1700.0, 1996.0),
+            _ => vec2(-1776.0, 1962.0),
+        },
+    }
+}
+
+// Closest point on the wilderness drives: position, distance and half width.
+fn drive_near(p: vec2) -> vec4 {
+    let mut best = vec4(0.0, 0.0, 999.0, 5.0)
+    for r in 3i32..DRIVES {
+        let w = drive_half(r)
+        let mut a = drive_pt(r, 0)
+        for k in 1i32..drive_len(r) {
+            let b = drive_pt(r, k)
+            let lo = vec2(min(a.x, b.x) - 24.0, min(a.y, b.y) - 24.0)
+            let hi = vec2(max(a.x, b.x) + 24.0, max(a.y, b.y) + 24.0)
+            if p.x > lo.x && p.y > lo.y && p.x < hi.x && p.y < hi.y {
+                let v = b - a
+                let t = clamp((p - a).dot(v) / v.dot(v), 0.0, 1.0)
+                let q = a + v * t
+                let d = (p - q).len()
+                if d - w < best.z - best.w {
+                    best = vec4(q.x, q.y, d, w)
+                }
+            }
+            a = b
+        }
+    }
+    best
+}
+
+// Distance inland of the Embarcadero centre line, a convex chain.
+fn harbor(p: vec2) -> f32 {
+    let mut d = 999.0
+    let mut a = drive_pt(2, 1)
+    for k in 2i32..11i32 {
+        let b = drive_pt(2, k)
+        let v = b - a
+        d = min(d, ((p.x - a.x) * v.y - (p.y - a.y) * v.x) / v.len())
+        a = b
+    }
+    d
+}
+
+// What stands in a city block.
+const FINANCIAL: i32 = 1
+const CHINATOWN: i32 = 2
+const HILLTOP: i32 = 3
+const RETAIL: i32 = 4
+const TENDERLOIN: i32 = 5
+const CIVIC: i32 = 6
+const LOFTS: i32 = 7
+const MARINA: i32 = 8
+const HEIGHTS: i32 = 9
+const VICTORIAN: i32 = 10
+const MISSION: i32 = 11
+const AVENUES: i32 = 12
+const WHARF: i32 = 13
+const CAMPUS: i32 = 14
+const TRANSBAY: i32 = 15
+const GREEN: i32 = 20
+const PLAZA: i32 = 21
+const LANDMARK: i32 = 22
+
+fn zone_a(i: i32, j: i32) -> i32 {
+    if i < 0 || j < 0 || i > 31 || j > 27 { return 0 }
+    let x = (ax(i) + ax(i + 1)) * 0.5
+    let z = (az(j) + az(j + 1)) * 0.5
+    if i < 6 && j >= 5 && j < 8 { return 0 }
+    if i < 7 && j >= 17 || i < 2 && j >= 16 { return 0 }
+    if i >= 5 && i < 8 && j >= 1 && j < 5 { return 0 }
+    if i >= 12 && i < 15 && j == 27 { return 0 }
+    if inland(x, z) < 20.0 { return 0 }
+    // Slivers beside Market and the Embarcadero become paved corners.
+    if z > DIVISION && i > 13 {
+        let m = aside(vec2(ax(i), az(j + 1)))
+        if m > -20.8 { return 0 }
+        if m > -46.0 { return PLAZA }
+        let e = harbor(vec2(ax(i), az(j)))
+        if e < 24.0 { return 0 }
+        if e < 46.0 { return PLAZA }
+    }
+    match i * 100 + j {
+        // Landmarks and squares by their real cross streets
+        2315 => return PLAZA,
+        2323 => return GREEN,
+        2018 => return LANDMARK,
+        2118 => return GREEN,
+        1511 => return LANDMARK,
+        1611 => return GREEN,
+        2524 => return GREEN,
+        910 => return GREEN,
+        1219 => return GREEN,
+        919 => return GREEN,
+        1304 => return GREEN,
+        707 => return GREEN,
+        609 => return GREEN,
+        709 => return GREEN,
+        2719 => return LANDMARK,
+        _ => {},
+    }
+    if z < DIVISION {
+        if x > 380.0 { return CAMPUS }
+        if x > -90.0 { return VICTORIAN }
+        if x < -1290.0 { return AVENUES }
+        if x > -640.0 { return MISSION }
+        return VICTORIAN
+    }
+    if x < -1204.0 { return AVENUES }
+    if z > 812.0 && x > -600.0 { return WHARF }
+    if x > 204.0 { return if z < 440.0 { FINANCIAL } else if z > 560.0 { LOFTS } else { CHINATOWN } }
+    if x > 0.0 { return if z < 148.0 { RETAIL } else if z < 276.0 && x > 72.0 { FINANCIAL } else { CHINATOWN } }
+    if x > -216.0 { return if z < 148.0 { RETAIL } else if z > 530.0 { CHINATOWN } else { HILLTOP } }
+    if x > -584.0 { return if z < -150.0 { CIVIC } else if z < 148.0 { TENDERLOIN } else { HILLTOP } }
+    if z > 600.0 { return MARINA }
+    if z > 140.0 { return HEIGHTS }
+    VICTORIAN
+}
+
+fn zone_b(i: i32, j: i32) -> i32 {
+    if i < 0 || j < 0 || i > B_COLS - 2 || j > B_ROWS - 2 { return 0 }
+    let p = market((bu(i) + bu(i + 1)) * 0.5, (bv(j) + bv(j + 1)) * 0.5)
+    if j > 6 {
+        // Mission Bay blocks keep clear of the water on every corner.
+        for k in 0i32..4i32 {
+            let q = market(bu(i + k % 2), bv(j + k / 2))
+            if inland(q.x, q.y) < 16.0 { return 0 }
+        }
+    } else {
+        let e = harbor(market(bu(i), bv(j)))
+        if e < 24.0 { return 0 }
+        if e < 46.0 { return PLAZA }
+    }
+    let low = market(bu(i + 1), bv(j)).y - DIVISION
+    if low < 18.0 { return 0 }
+    if low < 44.0 { return PLAZA }
+    if i == 11 && j == 7 || i == 10 && j == 7 { return if i == 10 { LANDMARK } else { PLAZA } }
+    if i == 12 && j == 0 { return LANDMARK }
+    if i == 8 && j == 1 { return GREEN }
+    if j > 6 { return CAMPUS }
+    if i >= 9 && j < 3 || i >= 11 && j < 4 { return TRANSBAY }
+    if i >= 7 && j == 0 { return RETAIL }
+    LOFTS
+}
+
+fn built(k: i32) -> bool {
+    k > 0
+}
+
+// A drawable street segment exists wherever it borders a block.
+fn avenue_open(i: i32, j: i32) -> bool {
+    if j < 0 || j >= A_ROWS - 1 { return false }
+    if i == 4 && j >= 5 && j < 8 { return true }
+    if i == 0 { return j < 16 }
+    let x = ax(i)
+    let z = (az(j) + az(j + 1)) * 0.5
+    if inland(x, z) < 12.0 { return false }
+    built(zone_a(i - 1, j)) || built(zone_a(i, j))
+}
+
+fn cross_open(i: i32, j: i32) -> bool {
+    if i < 0 || i >= A_COLS - 1 { return false }
+    let x = (ax(i) + ax(i + 1)) * 0.5
+    if inland(x, az(j)) < 12.0 { return false }
+    built(zone_a(i, j - 1)) || built(zone_a(i, j))
+}
+
+fn avenue_name(i: i32, z: f32) -> str {
+    let s = z < DIVISION
+    match i {
+        0 => "GREAT HWY", 1 => "43RD AVE", 2 => "SUNSET BLVD", 3 => "25TH AVE", 4 => "PARK PRESIDIO",
+        5 => "6TH AVE", 6 => if z < -300.0 { "STANYAN ST" } else { "ARGUELLO BLVD" }, 7 => "MASONIC AVE", 8 => "DIVISADERO ST",
+        9 => if s { "CASTRO ST" } else { "SCOTT ST" }, 10 => if s { "NOE ST" } else { "STEINER ST" },
+        11 => if s { "SANCHEZ ST" } else { "FILLMORE ST" }, 12 => if s { "CHURCH ST" } else { "LAGUNA ST" },
+        13 => if s { "DOLORES ST" } else { "GOUGH ST" }, 14 => if s { "GUERRERO ST" } else { "FRANKLIN ST" },
+        15 => if s { "VALENCIA ST" } else { "VAN NESS AVE" }, 16 => if s { "MISSION ST" } else { "POLK ST" },
+        17 => if s { "S VAN NESS" } else { "LARKIN ST" }, 18 => if s { "FOLSOM ST" } else { "HYDE ST" },
+        19 => if s { "HARRISON ST" } else { "LEAVENWORTH" }, 20 => if s { "BRYANT ST" } else { "JONES ST" },
+        21 => if s { "YORK ST" } else { "TAYLOR ST" }, 22 => if s { "POTRERO AVE" } else { "MASON ST" },
+        23 => if s { "VERMONT ST" } else { "POWELL ST" }, 24 => if s { "DE HARO ST" } else { "STOCKTON ST" },
+        25 => if s { "WISCONSIN ST" } else { "GRANT AVE" }, 26 => if s { "MISSOURI ST" } else { "KEARNY ST" },
+        27 => if s { "TEXAS ST" } else { "MONTGOMERY" }, 28 => if s { "INDIANA ST" } else { "SANSOME ST" },
+        29 => if s { "TENNESSEE ST" } else { "BATTERY ST" }, 30 => if s { "3RD ST" } else { "FRONT ST" },
+        31 => "ILLINOIS ST", _ => "TERRY FRANCOIS",
+    }
+}
+
+fn cross_name(j: i32, x: f32) -> str {
+    let w = x < -1204.0
+    match j {
+        0 => if w { "VICENTE ST" } else { "CESAR CHAVEZ" }, 1 => if w { "TARAVAL ST" } else { "26TH ST" },
+        2 => if w { "QUINTARA ST" } else { "24TH ST" }, 3 => if w { "NORIEGA ST" } else { "22ND ST" },
+        4 => if w { "JUDAH ST" } else { "20TH ST" }, 5 => if w { "LINCOLN WAY" } else { "18TH ST" },
+        6 => "16TH ST", 7 => "DIVISION ST", 8 => if w { "FULTON ST" } else { "WALLER ST" },
+        9 => if w { "CABRILLO ST" } else { "HAIGHT ST" }, 10 => if w { "BALBOA ST" } else { "FELL ST" },
+        11 => if w { "ANZA ST" } else { "HAYES ST" }, 12 => if w { "GEARY BLVD" } else { "MCALLISTER ST" },
+        13 => if w { "CLEMENT ST" } else { "TURK ST" }, 14 => if w { "CALIFORNIA ST" } else { "ELLIS ST" },
+        15 => if w { "LAKE ST" } else { "GEARY ST" }, 16 => "POST ST", 17 => "BUSH ST", 18 => "CALIFORNIA ST",
+        19 => "SACRAMENTO", 20 => "JACKSON ST", 21 => "BROADWAY", 22 => "VALLEJO ST", 23 => "UNION ST",
+        24 => "FILBERT ST", 25 => "LOMBARD ST", 26 => "CHESTNUT ST", 27 => "BAY ST", _ => "JEFFERSON ST",
+    }
+}
+
+fn numbered_name(i: i32) -> str {
+    match i {
+        0 => "12TH ST", 1 => "11TH ST", 2 => "10TH ST", 3 => "9TH ST", 4 => "8TH ST", 5 => "7TH ST", 6 => "6TH ST",
+        7 => "5TH ST", 8 => "4TH ST", 9 => "3RD ST", 10 => "NEW MONTGOMERY", 11 => "2ND ST", 12 => "1ST ST",
+        13 => "FREMONT ST", _ => "MAIN ST",
+    }
+}
+
+fn parallel_name(j: i32) -> str {
+    match j {
+        0 => "MARKET ST", 1 => "MISSION ST", 2 => "HOWARD ST", 3 => "FOLSOM ST", 4 => "HARRISON ST", 5 => "BRYANT ST",
+        6 => "BRANNAN ST", 7 => "KING ST", 8 => "CHANNEL ST", 9 => "WARRIORS WAY", _ => "16TH ST",
+    }
+}
+
+fn drive_name(r: i32) -> str {
+    match r {
+        0 => "MARKET ST", 1 => "COLUMBUS AVE", 2 => "THE EMBARCADERO", 3 => "TWIN PEAKS BLVD", 4 => "CLARENDON AVE",
+        5 => "JFK DRIVE", 6 => "MLK DRIVE", 7 => "PRESIDIO PKWY", 8 => "LINCOLN BLVD", 9 => "ARGUELLO BLVD",
+        10 => "EL CAMINO DEL MAR", 11 => "VISTA POINT", _ => "CONZELMAN RD",
+    }
+}
+
+fn road_name(id: i32, p: vec2) -> str {
+    if id < 100 { return avenue_name(id, p.y) }
+    if id < 200 { return cross_name(id - 100, p.x) }
+    if id < 300 { return numbered_name(id - 200) }
+    if id < 400 { return parallel_name(id - 300) }
+    drive_name(id - 400)
+}
+
+fn district_name(p: vec3) -> str {
+    let x = p.x
+    let z = p.z
+    if z > 1780.0 { return "MARIN HEADLANDS" }
+    if z > 1000.0 { return if x < -1200.0 { "GOLDEN GATE BRIDGE" } else { "ALCATRAZ" } }
+    if soma(x, z) {
+        let u = along(p.xz)
+        let v = aside(p.xz)
+        if v > 500.0 { return if u > 180.0 { "SOUTH BEACH" } else { "MISSION BAY" } }
+        return if u > 330.0 && v < 260.0 { "TRANSBAY" } else { "SOUTH OF MARKET" }
+    }
+    if z < DIVISION {
+        if x < -1870.0 { return "OCEAN BEACH" }
+        if x < -1290.0 && z > -630.0 { return "GOLDEN GATE PARK" }
+        if x < -1380.0 { return "THE SUNSET" }
+        if x < -1120.0 { return "TWIN PEAKS" }
+        if x < -760.0 { return if z < -720.0 { "NOE VALLEY" } else { "THE CASTRO" } }
+        if x < -90.0 { return "THE MISSION" }
+        return if x < 400.0 { "POTRERO HILL" } else { "DOGPATCH" }
+    }
+    if x < -1870.0 { return "OCEAN BEACH" }
+    if x < -1290.0 && z < -428.0 { return "GOLDEN GATE PARK" }
+    if x < -1204.0 {
+        if z < 148.0 { return "THE RICHMOND" }
+        return if x < -1690.0 { "LANDS END" } else { "THE PRESIDIO" }
+    }
+    if z < -200.0 && x < -1040.0 { return "HAIGHT-ASHBURY" }
+    if x < -584.0 {
+        if z > 600.0 { return "THE MARINA" }
+        if z > 140.0 { return "PACIFIC HEIGHTS" }
+        return if z < -170.0 { "HAYES VALLEY" } else { "WESTERN ADDITION" }
+    }
+    if z > 800.0 { return "FISHERMAN'S WHARF" }
+    if x < -210.0 {
+        if z > 400.0 { return "RUSSIAN HILL" }
+        if z > 140.0 { return "NOB HILL" }
+        return if z < -150.0 { "CIVIC CENTER" } else { "THE TENDERLOIN" }
+    }
+    if z > 560.0 { return if x > 100.0 { "TELEGRAPH HILL" } else { "NORTH BEACH" } }
+    if x > 204.0 { return if z > 440.0 { "THE EMBARCADERO" } else { "FINANCIAL DISTRICT" } }
+    if x > 0.0 { return if z < 148.0 { "UNION SQUARE" } else { "CHINATOWN" } }
+    if z < 148.0 { return "UNION SQUARE" }
+    if z < 400.0 { return "NOB HILL" }
+    "NORTH BEACH"
+}

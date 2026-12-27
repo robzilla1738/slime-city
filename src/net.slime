@@ -1,0 +1,406 @@
+// The drivable network. Streets are laid down as spans, split wherever they
+// meet, and joined into a graph used by traffic, patrols, routing, the map
+// and the road surface itself.
+const NODES: i32 = 1300
+const EDGES: i32 = 2500
+const SPANS: i32 = 340
+const LISTED: i32 = 9000
+
+@copy
+struct Span {
+    a: vec2,
+    b: vec2,
+    road: i32,
+    half: f32,
+}
+
+@copy
+struct Node {
+    p: vec2,
+    n: i32,
+    link: [i32; 7],
+    signal: bool,
+    major: i32,
+}
+
+@copy
+struct Edge {
+    a: i32,
+    b: i32,
+    road: i32,
+    half: f32,
+    len: f32,
+    dir: vec2,
+    ta: f32,
+    tb: f32,
+    cross: bool,
+}
+
+struct Net {
+    nodes: [Node; 1300],
+    edges: [Edge; 2500],
+    count: i32,
+    links: i32,
+    head: [i32; 4096],
+    next: [i32; 9000],
+    item: [i32; 9000],
+    listed: i32,
+    // Shortest-path fields: patrols follow the first, the route line the second.
+    field: [f32; 2600],
+    queue: [i32; 1300],
+    waiting: [bool; 1300],
+    // Tile that owns each city block, or -1.
+    home: [i32; 2100],
+}
+
+fn span(mut s: [Span], mut n: i32, a: vec2, b: vec2, road: i32, half: f32) {
+    if (b - a).len() < 12.0 || n >= SPANS { return }
+    s[n] = Span { a: a, b: b, road: road, half: half }
+    n += 1
+}
+
+fn cross2(a: vec2, b: vec2) -> f32 {
+    a.x * b.y - a.y * b.x
+}
+
+// Where segment ab meets cd, as a distance along ab, or -1.
+fn meet(a: vec2, b: vec2, c: vec2, d: vec2, slack: f32) -> f32 {
+    let u = b - a
+    let v = d - c
+    let k = cross2(u, v)
+    let lu = u.len()
+    let lv = v.len()
+    if abs(k) < 0.035 * lu * lv { return -1.0 }
+    let t = cross2(c - a, v) / k * lu
+    let s = cross2(c - a, u) / k * lv
+    if t < -slack || t > lu + slack || s < -slack || s > lv + slack { return -1.0 }
+    clamp(t, 0.0, lu)
+}
+
+// Trim the seaward end of a street where it reaches the Embarcadero.
+fn ashore(a: vec2, b: vec2) -> vec2 {
+    let mut best = (b - a).len()
+    let mut hit = b
+    let mut p = drive_pt(2, 0)
+    for k in 1i32..11i32 {
+        let q = drive_pt(2, k)
+        let t = meet(a, b, p, q, 1.5)
+        if t > 4.0 && t < best {
+            best = t
+            hit = a + (b - a) * (t / (b - a).len())
+        }
+        p = q
+    }
+    hit
+}
+
+fn survey(mut s: [Span]) -> i32 {
+    let mut n = 0
+    for i in 0i32..A_COLS {
+        let x = ax(i)
+        let m = 0.75 * x
+        let mut j = 0
+        while j < A_ROWS - 1 {
+            if !avenue_open(i, j) {
+                j += 1
+                continue
+            }
+            let first = j
+            while j < A_ROWS - 1 && avenue_open(i, j) { j += 1 }
+            let lo = az(first)
+            let hi = az(j)
+            if m > DIVISION && lo < m && hi > DIVISION {
+                if lo < DIVISION { span(mut s, mut n, vec2(x, lo), vec2(x, DIVISION), i, ax_half(i)) }
+                if hi > m { span(mut s, mut n, vec2(x, m), ashore(vec2(x, m), vec2(x, hi)), i, ax_half(i)) }
+            } else {
+                span(mut s, mut n, vec2(x, lo), ashore(vec2(x, lo), vec2(x, hi)), i, ax_half(i))
+            }
+        }
+    }
+    for j in 0i32..A_ROWS {
+        let z = az(j)
+        let mut i = 0
+        while i < A_COLS - 1 {
+            if !cross_open(i, j) {
+                i += 1
+                continue
+            }
+            let first = i
+            while i < A_COLS - 1 && cross_open(i, j) { i += 1 }
+            let lo = ax(first)
+            let hi = ax(i)
+            if z > DIVISION && z <= 340.0 && hi > z / 0.75 {
+                span(mut s, mut n, vec2(lo, z), vec2(z / 0.75, z), 100 + j, az_half(j))
+            } else {
+                span(mut s, mut n, vec2(lo, z), ashore(vec2(lo, z), vec2(hi, z)), 100 + j, az_half(j))
+            }
+        }
+    }
+    for i in 0i32..B_COLS {
+        let u = bu(i)
+        let end = (0.6 * u - DIVISION) / 0.8
+        let mut j = 0
+        while j < B_ROWS - 1 {
+            if !(built(zone_b(i - 1, j)) || built(zone_b(i, j))) {
+                j += 1
+                continue
+            }
+            let first = j
+            while j < B_ROWS - 1 && (built(zone_b(i - 1, j)) || built(zone_b(i, j))) { j += 1 }
+            let a = market(u, bv(first))
+            span(mut s, mut n, a, ashore(a, market(u, min(end, bv(j)))), 200 + i, 7.5)
+        }
+    }
+    for j in 1i32..B_ROWS {
+        let v = bv(j)
+        let start = (DIVISION + 0.8 * v) / 0.6
+        let mut i = 0
+        while i < B_COLS - 1 {
+            if !(built(zone_b(i, j - 1)) || built(zone_b(i, j))) {
+                i += 1
+                continue
+            }
+            let first = i
+            while i < B_COLS - 1 && (built(zone_b(i, j - 1)) || built(zone_b(i, j))) { i += 1 }
+            let a = market(max(start, bu(first)), v)
+            span(mut s, mut n, a, ashore(a, market(if j == 7 && bu(i) > 440.0 { 442.0 } else { bu(i) }, v)), 300 + j, bv_half(j))
+        }
+    }
+    for r in 0i32..DRIVES {
+        for k in 1i32..drive_len(r) {
+            span(mut s, mut n, drive_pt(r, k - 1), drive_pt(r, k), 400 + r, drive_half(r))
+        }
+    }
+    n
+}
+
+fn node_at(mut t: Net, p: vec2) -> i32 {
+    for i in 0i32..t.count {
+        let d = t.nodes[i].p - p
+        if d.dot(d) < 20.0 { return i }
+    }
+    let id = t.count
+    if id >= NODES { return 0 }
+    t.nodes[id].p = p
+    t.nodes[id].n = 0
+    t.nodes[id].signal = false
+    t.nodes[id].major = -1
+    t.count += 1
+    id
+}
+
+fn join(mut t: Net, a: i32, b: i32, road: i32, half: f32) {
+    if a == b || t.links >= EDGES || t.nodes[a].n > 6 || t.nodes[b].n > 6 { return }
+    for k in 0i32..t.nodes[a].n {
+        let e = t.edges[t.nodes[a].link[k]]
+        if e.a == b || e.b == b { return }
+    }
+    let v = t.nodes[b].p - t.nodes[a].p
+    let len = v.len()
+    let id = t.links
+    t.edges[id] = Edge { a: a, b: b, road: road, half: half, len: len, dir: v / len, ta: 0.0, tb: 0.0, cross: abs(v.x) > abs(v.y) }
+    // Market runs with the east-west signal phase, numbered streets against it.
+    if road >= 200 && road < 300 { t.edges[id].cross = false }
+    if road >= 300 && road <= 400 { t.edges[id].cross = true }
+    let m = t.nodes[a].n
+    t.nodes[a].link[m] = id
+    t.nodes[a].n += 1
+    let q = t.nodes[b].n
+    t.nodes[b].link[q] = id
+    t.nodes[b].n += 1
+    t.links += 1
+}
+
+fn heading(t: Net, node: i32, e: i32) -> vec2 {
+    if t.edges[e].a == node { t.edges[e].dir } else { t.edges[e].dir * -1.0 }
+}
+
+// Order the legs of each junction and find how far each street is cut back.
+fn trim(mut t: Net, i: i32) {
+    let n = t.nodes[i].n
+    let mut angles = [0.0; 7]
+    for k in 0i32..n {
+        let d = heading(t, i, t.nodes[i].link[k])
+        angles[k] = atan2(d.y, d.x)
+    }
+    for a in 1i32..n {
+        let mut b = a
+        while b > 0 && angles[b] < angles[b - 1] {
+            let w = angles[b]
+            angles[b] = angles[b - 1]
+            angles[b - 1] = w
+            let e = t.nodes[i].link[b]
+            t.nodes[i].link[b] = t.nodes[i].link[b - 1]
+            t.nodes[i].link[b - 1] = e
+            b -= 1
+        }
+    }
+    for k in 0i32..n {
+        let id = t.nodes[i].link[k]
+        let mut cut = 0.0
+        for side in 0i32..2i32 {
+            let other = t.nodes[i].link[(k + 1 + side * (n - 2)) % n]
+            if other != id {
+                let q = angles[(k + 1 + side * (n - 2)) % n]
+                let phi = abs(angle(q - angles[k]))
+                let s = wave(phi)
+                if s > 0.08 {
+                    cut = max(cut, (t.edges[other].half + t.edges[id].half * cosine(phi)) / s)
+                }
+            }
+        }
+        let limit = clamp(cut, 0.0, min(46.0, t.edges[id].len * 0.46))
+        if t.edges[id].a == i { t.edges[id].ta = limit } else { t.edges[id].tb = limit }
+    }
+}
+
+fn bucket(x: f32, z: f32) -> i32 {
+    let i = clamp((x + 2048.0) / 64.0, 0.0, 63.0).trunc_i32()
+    let j = clamp((z + 1152.0) / 64.0, 0.0, 63.0).trunc_i32()
+    j * 64 + i
+}
+
+fn build_net(mut t: Net, mut s: [Span]) {
+    t.count = 0
+    t.links = 0
+    t.listed = 0
+    let n = survey(mut s)
+    for i in 0i32..n {
+        let c = s[i]
+        let len = (c.b - c.a).len()
+        let mut ts = [0.0; 64]
+        ts[1] = len
+        let mut m = 2
+        for j in 0i32..n {
+            if j != i && m < 64 {
+                let hit = meet(c.a, c.b, s[j].a, s[j].b, 2.0)
+                if hit >= 0.0 {
+                    ts[m] = hit
+                    m += 1
+                }
+            }
+        }
+        for a in 1i32..m {
+            let mut b = a
+            while b > 0 && ts[b] < ts[b - 1] {
+                let w = ts[b]
+                ts[b] = ts[b - 1]
+                ts[b - 1] = w
+                b -= 1
+            }
+        }
+        let mut last = node_at(mut t, c.a)
+        for a in 1i32..m {
+            let id = node_at(mut t, c.a + (c.b - c.a) * (ts[a] / len))
+            if id != last {
+                join(mut t, last, id, c.road, c.half)
+                last = id
+            }
+        }
+    }
+    for i in 0i32..t.count {
+        trim(mut t, i)
+        let mut wide = 0.0
+        for k in 0i32..t.nodes[i].n { wide = max(wide, t.edges[t.nodes[i].link[k]].half) }
+        let p = t.nodes[i].p
+        let dense = p.x > -600.0 && p.y > -250.0 && p.y < 690.0 || soma(p.x + 6.0, p.y)
+        t.nodes[i].signal = t.nodes[i].n > 2 && (wide > 7.8 || dense) && p.y < 900.0 && wild(p.x, p.y) < 1.0
+    }
+    for i in 0i32..BLOCKS {
+        t.home[i] = -1
+        if built(block_zone(i)) {
+            let q = tidy(block_poly(i))
+            if q.n > 2 && area(q) > 90.0 {
+                let m = middle(q)
+                t.home[i] = tile_at(m.x, m.y)
+            }
+        }
+    }
+    for i in 0i32..4096i32 { t.head[i] = -1 }
+    for i in 0i32..t.links {
+        let e = t.edges[i]
+        let a = t.nodes[e.a].p
+        let mut last = -1
+        let steps = (e.len / 16.0).trunc_i32() + 1
+        for k in 0i32..steps + 1 {
+            let p = a + e.dir * (e.len * k.to_f32() / steps.to_f32())
+            let q = bucket(p.x, p.y)
+            if q != last && t.listed < LISTED {
+                t.item[t.listed] = i
+                t.next[t.listed] = t.head[q]
+                t.head[q] = t.listed
+                t.listed += 1
+                last = q
+            }
+        }
+    }
+}
+
+// Nearest street to a point, searching the surrounding buckets.
+fn nearest_edge(t: Net, p: vec2) -> i32 {
+    let mut best = 9999.0
+    let mut id = -1
+    let mut r = 0
+    while r < 6 && id < 0 {
+        r += 1
+        for i in 0i32..2 * r + 1 {
+            for j in 0i32..2 * r + 1 {
+                let x = p.x + (i - r).to_f32() * 64.0
+                let z = p.y + (j - r).to_f32() * 64.0
+                let mut k = t.head[bucket(x, z)]
+                while k >= 0 {
+                    let e = t.edges[t.item[k]]
+                    let v = p - t.nodes[e.a].p
+                    let s = clamp(v.dot(e.dir), 0.0, e.len)
+                    let d = (v - e.dir * s).len() - e.half * 0.5
+                    if d < best {
+                        best = d
+                        id = t.item[k]
+                    }
+                    k = t.next[k]
+                }
+            }
+        }
+    }
+    max(id, 0)
+}
+
+// Relax distances outward from a street until nothing improves.
+fn flood(mut t: Net, which: i32, from: vec2) {
+    let o = which * NODES
+    let e = t.edges[nearest_edge(t, from)]
+    for i in 0i32..t.count {
+        t.field[o + i] = 99999.0
+        t.waiting[i] = false
+    }
+    let mut read = 0
+    let mut write = 2
+    let mut left = 2
+    t.field[o + e.a] = (t.nodes[e.a].p - from).len()
+    t.field[o + e.b] = (t.nodes[e.b].p - from).len()
+    t.queue[0] = e.a
+    t.queue[1] = e.b
+    t.waiting[e.a] = true
+    t.waiting[e.b] = true
+    while left > 0 {
+        let i = t.queue[read]
+        read = (read + 1) % NODES
+        left -= 1
+        t.waiting[i] = false
+        for k in 0i32..t.nodes[i].n {
+            let l = t.edges[t.nodes[i].link[k]]
+            let j = if l.a == i { l.b } else { l.a }
+            // Prefer arterials a little, like a satnav.
+            let cost = t.field[o + i] + l.len * if l.half > 7.8 { 0.88 } else { 1.0 }
+            if cost < t.field[o + j] - 0.01 {
+                t.field[o + j] = cost
+                if !t.waiting[j] && left < NODES {
+                    t.queue[write] = j
+                    write = (write + 1) % NODES
+                    left += 1
+                    t.waiting[j] = true
+                }
+            }
+        }
+    }
+}

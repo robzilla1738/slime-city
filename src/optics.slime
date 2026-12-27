@@ -1,0 +1,353 @@
+// Frame constants shared by every GPU stage. Distances in metres, linear
+// light, +Y up. Sunlight is about ten units; a clear zenith is about one.
+@copy
+struct Exposure {
+    eye: vec4,
+    right: vec4,
+    up: vec4,
+    front: vec4,
+    eye0: vec4,
+    right0: vec4,
+    up0: vec4,
+    front0: vec4,
+    key: vec4,
+    glow: vec4,
+    sun: vec4,
+    mood: vec4,
+    view: vec4,
+    aux: vec4,
+    lr: vec4,
+    lu: vec4,
+    cast: [vec4; 4],
+    ride: vec4,
+    lamps: [vec4; 72],
+}
+
+// Changes between passes within a frame: cascade, source size, blend.
+@copy
+struct Pass {
+    a: vec4,
+    b: vec4,
+}
+
+@copy
+struct Screen {
+    @builtin(position)
+    clip: vec4,
+    @location(0)
+    uv: vec2,
+}
+
+fn sat(x: f32) -> f32 {
+    clamp(x, 0.0, 1.0)
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = sat((x - a) / (b - a))
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn hash2(p: vec2) -> f32 {
+    let a = fract(p * vec2(0.1031, 0.11369))
+    let b = a + vec2(1.0, 1.0) * dot(a, a.yx + vec2(19.19, 19.19))
+    fract((b.x + b.y) * b.x)
+}
+
+fn all3(v: f32) -> vec3 {
+    vec3(v, v, v)
+}
+
+fn luma(c: vec3) -> f32 {
+    dot(c, vec3(0.2126, 0.7152, 0.0722))
+}
+
+fn lin(c: vec3) -> vec3 {
+    c * (c * (c * 0.305306011 + all3(0.682171111)) + all3(0.012522878))
+}
+
+// Interleaved gradient noise, advanced each frame for temporal filtering.
+fn dither(p: vec2, frame: f32) -> f32 {
+    let q = p + vec2(5.588238, 5.588238) * (frame - 64.0 * floor(frame / 64.0))
+    fract(52.9829189 * fract(q.x * 0.06711056 + q.y * 0.00583715))
+}
+
+// Shader translation flips Y and widens Z for WebGL. Undo both here so that
+// every pass, render target and screen coordinate shares one orientation.
+fn raster(c: vec4) -> vec4 {
+    vec4(c.x, -c.y, (c.z + c.w) * 0.5, c.w)
+}
+
+@gpu(vertex)
+pub fn cover(@location(0) p: vec3) -> Screen {
+    Screen { clip: raster(vec4(p.x, p.y, 0.0, 1.0)), uv: vec2(p.x, p.y) * 0.5 + vec2(0.5, 0.5) }
+}
+
+fn ray(uv: vec2, e: Exposure) -> vec3 {
+    let q = uv * 2.0 - vec2(1.0, 1.0) - e.aux.xy
+    e.front.xyz + e.right.xyz * (q.x / e.right.w) + e.up.xyz * (q.y / e.up.w)
+}
+
+// Distance along the view axis from a hardware depth sample.
+fn range_of(d: f32, e: Exposure) -> f32 {
+    e.front.w / max(0.0000001, 1.0 - d)
+}
+
+fn project(p: vec3, e: Exposure) -> vec3 {
+    let a = p - e.eye.xyz
+    let z = dot(a, e.front.xyz)
+    vec3(dot(a, e.right.xyz) * e.right.w, dot(a, e.up.xyz) * e.up.w, z)
+}
+
+fn project0(p: vec3, e: Exposure) -> vec3 {
+    let a = p - e.eye0.xyz
+    let z = dot(a, e.front0.xyz)
+    vec3(dot(a, e.right0.xyz) * e.right0.w, dot(a, e.up0.xyz) * e.up0.w, z)
+}
+
+// ---------------------------------------------------------------- atmosphere
+
+const GROUND_R: f32 = 6360.0
+const TOP_R: f32 = 6440.0
+
+fn shell(o: vec3, d: vec3, r: f32) -> f32 {
+    let b = dot(o, d)
+    let c = dot(o, o) - r * r
+    let h = b * b - c
+    if h < 0.0 { return -1.0 }
+    sqrt(h) - b
+}
+
+fn air(h: f32) -> vec3 {
+    vec3(exp(-h / 8.0), exp(-h / 1.2), max(0.0, 1.0 - abs(h - 25.0) / 15.0))
+}
+
+fn attenuation(d: vec3) -> vec3 {
+    exp(-(vec3(0.0058, 0.01356, 0.0331) * d.x + all3(0.0072) * d.y + vec3(0.00065, 0.00188, 0.000085) * d.z))
+}
+
+fn toward_sun(p: vec3, sun: vec3) -> vec3 {
+    // Below the horizon the planet itself blocks the light.
+    let b = dot(p, sun)
+    let c = dot(p, p) - GROUND_R * GROUND_R
+    let h = b * b - c
+    let shade = if b < 0.0 && h > 0.0 { exp(-sqrt(h) * 0.0065) } else { 1.0 }
+    let s = shell(p, sun, TOP_R) / 6.0
+    let mut sum = all3(0.0)
+    for i in 0i32..6i32 {
+        let q = p + sun * (s * (i.to_f32() + 0.5))
+        sum += air(max(0.0, q.len() - GROUND_R)) * s
+    }
+    attenuation(sum) * shade
+}
+
+fn scatter(dir: vec3, sun: vec3) -> vec3 {
+    let o = vec3(0.0, GROUND_R + 0.12, 0.0)
+    let d = vec3(dir.x, max(dir.y, -0.012), dir.z).normalize()
+    let far = shell(o, d, TOP_R)
+    let mu = dot(d, sun)
+    let phase_r = 0.0596831 * (1.0 + mu * mu)
+    let g = 0.78
+    let phase_m = 0.0795775 * (1.0 - g * g) / pow(max(0.001, 1.0 + g * g - 2.0 * g * mu), 1.5)
+    let mut depth = all3(0.0)
+    let mut sum = all3(0.0)
+    let mut last = 0.0
+    for i in 0i32..14i32 {
+        let t = (i.to_f32() + 1.0) / 14.0
+        let s = far * t * t
+        let q = o + d * ((s + last) * 0.5)
+        let step = s - last
+        last = s
+        let k = air(max(0.0, q.len() - GROUND_R))
+        let half = depth + k * (step * 0.5)
+        depth += k * step
+        let light = toward_sun(q, sun)
+        let view = attenuation(half)
+        let r = vec3(0.0058, 0.01356, 0.0331) * k.x
+        let m = all3(0.0042) * k.y
+        // The last term stands in for higher scattering orders.
+        sum += view * light * (r * phase_r + m * phase_m + (r + m) * 0.052) * step
+    }
+    sum
+}
+
+fn dome_uv(d: vec3) -> vec2 {
+    let v = clamp(d.y, -1.0, 1.0)
+    vec2(fract(atan2(d.x, d.z) * 0.15915494 + 0.5), 0.5 + 0.5 * sign(v) * sqrt(abs(v)))
+}
+
+fn dome_dir(uv: vec2) -> vec3 {
+    let a = (uv.x - 0.5) * 6.2831853
+    let s = uv.y * 2.0 - 1.0
+    let y = s * abs(s)
+    let r = sqrt(max(0.0, 1.0 - y * y))
+    vec3(sin(a) * r, y, cos(a) * r)
+}
+
+fn billow(p: vec2, t: f32, noise: texture2d<f32>, edge: sampler) -> f32 {
+    let w = vec2(t * 0.00031, t * 0.00011)
+    let a = noise.sample_level(edge, p * 0.061 + w, 0.0)
+    let b = noise.sample_level(edge, p * 0.233 + w * 2.6, 0.0)
+    let c = noise.sample_level(edge, p * 0.93 + w * 5.0, 0.0)
+    a.x * 0.56 + b.x * 0.27 + (1.0 - b.y) * 0.1 + c.x * 0.1
+}
+
+// Two decks: broken cumulus and high cirrus. Returns light and coverage.
+fn clouds(d: vec3, e: Exposure, noise: texture2d<f32>, edge: sampler, base: vec3) -> vec4 {
+    if d.y < 0.012 { return vec4(0.0, 0.0, 0.0, 0.0) }
+    let cover = e.mood.z
+    let k = 1.0 / (d.y + 0.075)
+    let p = d.xz * k + e.eye.xz * 0.00008
+    let raw = billow(p, e.eye.w, noise, edge)
+    let thick = smooth(0.74 - cover * 0.5, 0.94 - cover * 0.34, raw)
+    let toward = e.sun.xz * (0.09 / max(0.18, abs(e.sun.y) + 0.16))
+    let ahead = smooth(0.74 - cover * 0.5, 0.98 - cover * 0.34, billow(p + toward, e.eye.w, noise, edge))
+    let mu = sat(dot(d, e.key.xyz))
+    let silver = pow(mu, 9.0) * (1.0 - thick * 0.72) * 1.9 + pow(mu, 90.0) * (1.0 - thick) * 5.0
+    let lit = exp(-ahead * (1.5 + cover * 2.4)) * (0.72 + silver)
+    let ambient = base * 0.62 + all3(luma(base)) * 0.42
+    let shade = e.glow.xyz * lit * 0.125 + ambient * (1.0 - 0.34 * thick * cover)
+    let wisps = noise.sample_level(edge, vec2(p.x * 0.05 + p.y * 0.014, p.y * 0.21) + vec2(e.eye.w * 0.00016, 0.0), 0.0).x
+    let cirrus = smooth(0.52, 0.86, wisps) * 0.36 * (1.0 - cover * 0.6)
+    let fade = smooth(0.012, 0.13, d.y)
+    let veil = e.glow.xyz * (0.07 + pow(mu, 8.0) * 0.14) + ambient * 0.8
+    let a = (thick + cirrus * (1.0 - thick)) * fade
+    vec4(mix(veil, shade, thick / max(0.001, thick + cirrus * (1.0 - thick))), a)
+}
+
+@gpu(fragment)
+pub fn heavens(i: Screen, @binding(0, 0) @uniform e: Exposure, @binding(1, 1) noise: texture2d<f32>, @binding(2, 0) edge: sampler) -> @location(0) vec4 {
+    let d = dome_dir(i.uv)
+    let mut c = scatter(d, e.sun.xyz) * e.sun.w
+    // Moonlight scatters the same way at a tiny fraction of the power.
+    c += vec3(0.010, 0.017, 0.034) * (0.35 + 0.65 * sat(1.0 - d.y)) * e.glow.w
+    // City glow low on the horizon after dark.
+    c += vec3(0.062, 0.041, 0.024) * exp(-abs(d.y) * 6.5) * e.glow.w
+    let over = smooth(0.62, 1.0, e.mood.z)
+    if over > 0.0 { c = mix(c, all3(luma(c)) * vec3(0.96, 1.0, 1.06) * 1.05, over * 0.8) }
+    let w = clouds(d, e, noise, edge, c)
+    c = mix(c, w.xyz, w.w)
+    if d.y < 0.0 {
+        // Light returned by the ground, so undersides never read as black.
+        let bounce = c * 0.24 + e.glow.xyz * max(0.0, e.key.y) * vec3(0.052, 0.05, 0.047)
+        c = mix(c, bounce, smooth(0.0, -0.16, d.y))
+    }
+    vec4(c, 1.0)
+}
+
+// ------------------------------------------------------------------- shadows
+
+fn cast_space(p: vec3, k: i32, e: Exposure) -> vec3 {
+    let c = e.cast[k]
+    let a = p - c.xyz
+    vec3(dot(a, e.lr.xyz) / c.w, dot(a, e.lu.xyz) / c.w, 0.5 - dot(a, e.key.xyz) / (c.w * 4.0 + 900.0))
+}
+
+fn tap(uv: vec2, z: f32, depth: texture2d<f32>, edge: sampler) -> f32 {
+    step(z, depth.sample_level(edge, uv, 0.0).x)
+}
+
+fn sunlight(p: vec3, n: vec3, r: f32, e: Exposure, depth: texture2d<f32>, edge: sampler) -> f32 {
+    let nl = sat(dot(n, e.key.xyz))
+    for k in 0i32..4i32 {
+        let size = e.cast[k].w
+        let texel = size / 1024.0
+        let q = p + n * (texel * (2.1 - nl) + 0.012)
+        let s = cast_space(q, k, e)
+        if max(abs(s.x), abs(s.y)) < 0.965 {
+            let base = vec2(s.x, s.y) * 0.25 + vec2(0.25, 0.25) + vec2((k % 2).to_f32(), (k / 2).to_f32()) * 0.5
+            // Penumbra is wider on distant cascades and later in the day.
+            let spread = clamp(0.055 / size, 0.00023, 0.0011)
+            let a = r * 6.2831853
+            let z = s.z - 0.00016 - texel * 0.00007
+            let mut sum = 0.0
+            for i in 0i32..8i32 {
+                let t = a + i.to_f32() * 2.3999632
+                let l = sqrt((i.to_f32() + 0.5) * 0.125) * spread
+                sum += tap(base + vec2(cos(t), sin(t)) * l, z, depth, edge)
+            }
+            return sum * 0.125
+        }
+    }
+    1.0
+}
+
+// ----------------------------------------------------- occlusion and marine fog
+
+@copy
+struct Veil {
+    @location(0)
+    ao: vec4,
+    @location(1)
+    fog: vec4,
+}
+
+fn marine(p: vec3, e: Exposure, noise: texture2d<f32>, edge: sampler) -> f32 {
+    // Karl rolls in from the ocean, thickest over the Avenues and the strait.
+    let west = smooth(500.0, -1500.0, p.x)
+    let strait = exp(-((p.x + 1500.0) * (p.x + 1500.0) + (p.z - 1300.0) * (p.z - 1300.0)) * 0.0000011)
+    let n = noise.sample_level(edge, p.xz * 0.00115 + vec2(e.eye.w * 0.0011, p.y * 0.0021), 0.0).x
+    let top = 16.0 + 74.0 * n * (0.35 + west)
+    let bank = smooth(top + 16.0, top - 22.0, p.y) * smooth(0.34, 0.68, n + (west + strait) * 0.24 + e.mood.y * 0.21 - 0.12)
+    let haze = exp(-max(0.0, p.y) * 0.011)
+    0.00026 * haze + e.mood.y * (0.0026 * haze + 0.0142 * bank * (0.22 + west + strait))
+}
+
+@gpu(fragment)
+pub fn veil(i: Screen, @binding(0, 0) @uniform e: Exposure, @binding(1, 1) noise: texture2d<f32>, @binding(3, 0) dome: texture2d<f32>, @binding(3, 1) depth: texture2d<f32>, @binding(3, 3) shape: texture2d<f32>, @binding(3, 5) zbuf: texture2d<f32>, @binding(2, 0) edge: sampler) -> Veil {
+    let d = zbuf.sample_level(edge, i.uv, 0.0).x
+    let z = range_of(d, e)
+    let v = ray(i.uv, e)
+    let r = dither(i.clip.xy, e.aux.z)
+    let mut ao = 1.0
+    if d < 1.0 && z < 260.0 {
+        let p = v * z
+        let n = shape.sample_level(edge, i.uv, 0.0).xyz.normalize()
+        let radius = clamp(z * 0.09, 0.55, 2.8)
+        let span = radius * e.up.w * 0.5 / z
+        let mut sum = 0.0
+        for k in 0i32..10i32 {
+            let t = (k.to_f32() + r) * 0.1
+            let a = (k.to_f32() + r * 7.0) * 2.3999632
+            let q = i.uv + vec2(cos(a) * e.view.y * e.view.z, sin(a)) * (t * span)
+            let h = zbuf.sample_level(edge, q, 0.0).x
+            let w = ray(q, e) * range_of(h, e) - p
+            let l = w.len() + 0.0001
+            let up = dot(w, n) / l
+            sum += sat(up - 0.08) * smooth(radius * 1.15, radius * 0.2, l)
+        }
+        ao = sat(1.0 - sum * 0.205)
+        ao = mix(ao, 1.0, smooth(150.0, 260.0, z))
+    }
+    // March the medium toward the surface; shadowed air scatters less.
+    let far = min(z * v.len(), 3600.0)
+    let dir = v.normalize()
+    let mut trans = 1.0
+    let mut light = all3(0.0)
+    let mu = dot(dir, e.key.xyz)
+    let g = 0.72
+    let phase = 0.0795775 * ((1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5) * 0.72 + 0.4)
+    let sky = dome.sample_level(edge, vec2(dome_uv(vec3(dir.x, 0.16, dir.z)).x, 0.72), 4.0).xyz
+    let mut last = 0.0
+    for k in 0i32..9i32 {
+        let t = (k.to_f32() + r) / 9.0
+        let s = far * t * t
+        let step = far * ((k.to_f32() + 1.0) * (k.to_f32() + 1.0) - k.to_f32() * k.to_f32()) / 81.0
+        let p = e.eye.xyz + dir * s
+        let mist = marine(p, e, noise, edge)
+        let cut = exp(-mist * step)
+        let mut lit = 1.0
+        for c in 1i32..4i32 {
+            let q = cast_space(p, c, e)
+            if max(abs(q.x), abs(q.y)) < 0.96 {
+                let uv = vec2(q.x, q.y) * 0.25 + vec2(0.25, 0.25) + vec2((c % 2).to_f32(), (c / 2).to_f32()) * 0.5
+                lit = tap(uv, q.z - 0.0004, depth, edge)
+                break
+            }
+        }
+        let glow = e.glow.xyz * (phase * lit) + sky * 0.92 + vec3(0.05, 0.035, 0.022) * (e.glow.w * exp(-max(0.0, p.y - 6.0) * 0.05))
+        light += glow * (trans * (1.0 - cut))
+        trans *= cut
+        last = s
+    }
+    Veil { ao: vec4(ao, 0.0, 0.0, z), fog: vec4(light, trans) }
+}
