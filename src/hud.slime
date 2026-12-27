@@ -35,7 +35,7 @@ fn brand(mut h: [f32], x: f32, y: f32) {
 fn star(mut h: [f32], x: f32, y: f32, r: f32, c: i32) {
     for i in 0i32..5i32 {
         let a = i.to_f32() * TAU / 5.0
-        tri(mut h, x + a.sin() * r, y - a.cos() * r, x + (a + 2.513).sin() * r, y - (a + 2.513).cos() * r, x + (a - 2.513).sin() * r, y - (a - 2.513).cos() * r, c, 1.0)
+        tri(mut h, x + wave(a) * r, y - cosine(a) * r, x + wave(a + 2.513) * r, y - cosine(a + 2.513) * r, x + wave(a - 2.513) * r, y - cosine(a - 2.513) * r, c, 1.0)
     }
 }
 
@@ -102,7 +102,7 @@ fn mini(mut h: [f32], g: Game, x: f32, y: f32, m: f32, big: bool) {
             }
         }
     }
-    let goal = waypoint(g.job)
+    let goal = waypoint(route(g))
     let gx = u + goal.x * m
     let gy = v - goal.z * m
     let px = u + g.p.x * m
@@ -132,10 +132,26 @@ fn mini(mut h: [f32], g: Game, x: f32, y: f32, m: f32, big: bool) {
             _ => "J",
         })
     }
+    if g.city.guide {
+        for i in 0i32..27i32 {
+            let c = g.cars[i]
+            if i != g.car && !c.auto_drive && g.city.return_in[i] <= 0.0 {
+                circle(mut h, u + c.p.x * m, v - c.p.z * m, 3.1, if i == 0 {
+                    LIME
+                } else {
+                    WHITE
+                }, 1.0, 0.0)
+            }
+        }
+    }
+    for j in 0i32..2i32 {
+        let c = g.cars[1 + j * 7]
+        rect(mut h, u + c.p.x * m - 2.42, v - c.p.z * m - 5.23, 4.84, 10.46, 0xf1a43e, 1.0, 1.0)
+    }
     for i in 27i32..30i32 {
         let c = g.cars[i]
         if c.p.z < 220.0 {
-            circle(mut h, u + c.p.x * m, v - c.p.z * m, 5.0, if (g.time * 13.0).sin() > 0.0 {
+            circle(mut h, u + c.p.x * m, v - c.p.z * m, 5.0, if wave(g.time * 13.0) > 0.0 {
                 PINK
             } else {
                 BLUE
@@ -151,13 +167,13 @@ fn mini(mut h: [f32], g: Game, x: f32, y: f32, m: f32, big: bool) {
     restore(mut h)
     if !big {
         restore(mut h)
-        let a = x - z.sin() * radius
-        let l = y - z.cos() * radius
+        let a = x - wave(z) * radius
+        let l = y - cosine(z) * radius
         circle(mut h, a, l, 9.0, NIGHT, 1.0, 0.0)
         letters(mut h, a, l, 11.0, WHITE, 1.0, "N")
         if (goal - g.p).len() * m > radius {
             let heading = atan2(goal.x - g.p.x, goal.z - g.p.z) - z
-            beacon(mut h, x + heading.sin() * (radius - 13.0), y - heading.cos() * (radius - 13.0), 8.0)
+            beacon(mut h, x + wave(heading) * (radius - 13.0), y - cosine(heading) * (radius - 13.0), 8.0)
         }
     }
 }
@@ -194,10 +210,15 @@ fn speedo(mut h: [f32], g: Game, x: f32, y: f32) {
     let gear = min(6, 1 + (speed / 8.2).trunc_i32())
     let rev = 0.125 + min(0.875, (speed - (gear - 1).to_f32() * 8.2) * 0.104)
     let model = g.cars[g.car].model % 3
-    let title = match model {
-        0 => "VELOCE  GT",
-        1 => "SIERRA  LX",
-        _ => "MARINA  RS",
+    let id = g.cars[g.car].model
+    let title = if id == 10 || id == 16 || id == 22 {
+        "BAY TAXI"
+    } else {
+        match model {
+            0 => "VELOCE  GT",
+            1 => "SIERRA  LX",
+            _ => "MARINA  RS",
+        }
     }
     print_at(mut h, x, y - 119.0, 13.0, WHITE, 2.0, 0.0, 0.0, 2.5, 4.0, title)
     for i in 0i32..22i32 {
@@ -247,8 +268,12 @@ fn prompt(mut h: [f32], x: f32, y: f32, key: str, s: str) {
 fn task(mut h: [f32], g: Game, x: f32, y: f32) {
     rect(mut h, x, y, 283.0, 61.0, NIGHT, 0.76, 7.0)
     beacon(mut h, x + 26.0, y + 30.0, 12.0)
-    print_at(mut h, x + 49.0, y + 18.0, 13.0, LIME, 0.0, 0.0, 0.0, 1.66, 0.0, job_title(g.job))
-    letters(mut h, x + 49.0, y + 41.0, 15.0, WHITE, 0.0, objective(g.job))
+    print_at(mut h, x + 49.0, y + 18.0, 13.0, LIME, 0.0, 0.0, 0.0, 1.66, 0.0, job_title(route(g)))
+    letters(mut h, x + 49.0, y + 41.0, 15.0, WHITE, 0.0, if route(g) == 8 && (g.heat > 0.0 || g.city.reporting > 0.0) {
+        "Lose the patrol to sell for $520"
+    } else {
+        objective(route(g))
+    })
     if g.clock > 0.0 {
         number(mut h, x + 270.0, y + 18.0, 15.0, if g.clock < 16.0 {
             PINK
@@ -259,7 +284,7 @@ fn task(mut h: [f32], g: Game, x: f32, y: f32) {
 }
 
 fn marker(mut h: [f32], g: Game, e: Exposure, w: f32, d: f32) {
-    let dest = waypoint(g.job)
+    let dest = waypoint(route(g))
     let v = dest - e.eye.xyz + rise(2.46)
     let range = distance(g.p, dest)
     let along = v.dot(e.front.xyz)

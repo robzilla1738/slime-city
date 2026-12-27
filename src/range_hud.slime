@@ -1,0 +1,247 @@
+fn crosshair(mut h: [f32], g: Game, x: f32, y: f32) {
+    let hit = g.hit > 0.0
+    let c = if hit {
+        if g.kit.trial > 0 {
+            LIME
+        } else {
+            PINK
+        }
+    } else {
+        WHITE
+    }
+    let scoped = g.kit.zoom > 0.92
+    if !scoped || hit {
+        for i in 0i32..4i32 {
+            let a = i.to_f32() * PI * 0.5 + if hit {
+                0.785
+            } else {
+                0.0
+            }
+            let v = if hit {
+                9.0
+            } else {
+                6.0 + g.kit.kick * 16.0
+            }
+            let u = cosine(a)
+            let t = wave(a)
+            line(mut h, x + u * v, y + t * v, x + u * (v + 6.0), y + t * (v + 6.0), NIGHT, 0.74, 3.7)
+            line(mut h, x + u * v, y + t * v, x + u * (v + 6.0), y + t * (v + 6.0), c, 1.0, 1.8)
+        }
+    }
+    circle(mut h, x, y, 2.51, NIGHT, 0.8, 0.0)
+    circle(mut h, x, y, 1.54, if scoped {
+        0xff5224
+    } else {
+        c
+    }, 1.0, 0.0)
+    if g.reload > 0.0 {
+        let d = reload_time(g.weapon)
+        label(mut h, x - 46.0, y + 40.0, "RELOADING")
+        rect(mut h, x - 46.0, y + 53.0, 92.0, 3.0, NIGHT, 0.81, 1.0)
+        rect(mut h, x - 46.0, y + 53.0, 92.0 * (1.0 - g.reload / d), 3.0, LIME, 1.0, 1.0)
+    } else if g.rounds[g.weapon] == 0 {
+        prompt(mut h, x, y + 55.0, "R", if g.reserve[g.weapon] > 0 {
+            "Reload"
+        } else {
+            "No ammunition"
+        })
+    }
+}
+
+fn bench_info(mut h: [f32], g: Game, w: f32, d: f32) {
+    let i = g.kit.item
+    let compact = w < 850.0
+    let l = if compact {
+        27.0
+    } else {
+        59.0
+    }
+    let right = w - l
+    rect(mut h, l, 48.0, 37.0, 3.0, LIME, 1.0, 0.0)
+    print_at(mut h, l + 51.0, 49.0, 14.0, WHITE, 0.0, 0.0, 0.0, 2.7, 0.0, "PACIFIC ARMS    /    COLLECTION")
+    heavy(mut h, l, 111.0, if compact {
+        48.0
+    } else {
+        66.0
+    }, WHITE, 0.0, model_name(i))
+    print_at(mut h, l, 165.0, 14.0, LIME, 0.0, 0.0, 0.0, 2.7, 0.0, gun(i))
+    number(mut h, right, 56.0, 29.0, WHITE, 2.0, 1.0, i + 1, 2, "", "    /    05")
+    for j in 0i32..5i32 {
+        rect(mut h, right - 116.0 + j.to_f32() * 24.0, 85.0, 20.0, 3.0, if i == j {
+            LIME
+        } else {
+            0x555966
+        }, 1.0, 0.0)
+    }
+    let owned = i < g.owned
+    letters(mut h, right, 123.0, 15.0, if owned {
+        LIME
+    } else {
+        WHITE
+    }, 2.0, if owned {
+        "In inventory"
+    } else if i == 1 {
+        "Pacific Arms    $400"
+    } else if i == 3 {
+        "Pacific Arms    $950"
+    } else if i == 4 {
+        "Pacific Arms    $575"
+    } else {
+        "Pacific Arms    $650"
+    })
+    if g.touch {
+        return
+    }
+    let y = d - 129.0
+    let cols = min(203.0, (w - 2.0 * l) / 3.0)
+    label(mut h, l, y - 21.0, "CAPACITY")
+    label(mut h, l + cols, y - 21.0, "ACTION")
+    label(mut h, l + cols * 2.0, y - 21.0, "RELOAD")
+    number(mut h, l, y + 13.0, 28.0, WHITE, 0.0, 1.0, mag(i), 1, "", " RDS")
+    heavy(mut h, l + cols, y + 13.0, 28.0, WHITE, 0.0, match i {
+        0 => "SIDEARM",
+        1 => "PUMP",
+        3 => "PRECISION",
+        _ => "AUTO",
+    })
+    heavy(mut h, l + 2.0 * cols, y + 13.0, 28.0, WHITE, 0.0, match i {
+        0 => "1.09 S",
+        1 => "0.52 S / RD",
+        2 => "1.43 S",
+        3 => "1.94 S",
+        _ => "1.27 S",
+    })
+    line(mut h, l, d - 77.0, right, d - 77.0, 0xa2b3c6, 0.35, 1.0)
+    hint(mut h, l, d - 43.0, "1 - 5", "Select")
+    hint(mut h, l + 153.0, d - 43.0, "DRAG", "Rotate")
+    if !compact {
+        hint(mut h, l + 302.0, d - 43.0, "SPACE", "Animate")
+    }
+    hint(mut h, right - 84.0, d - 43.0, "I", "Close")
+}
+
+fn trial_info(mut h: [f32], g: Game, w: f32, d: f32) {
+    let x = w * 0.5
+    let y = d * 0.5
+    let sec = g.kit.seconds
+    let i = g.weapon
+    let compact = w < 850.0
+    if g.kit.trial == 2 {
+        rect(mut h, 0.0, 0.0, w, d, NIGHT, 0.77, 0.0)
+        print_at(mut h, x, y - 184.0, 16.0, LIME, 1.0, 0.0, 0.0, 4.0, 0.0, "BREAKWATER   /   RESULTS")
+        number(mut h, x, y - 90.0, 94.0, WHITE, 1.0, 1.0, g.kit.score, 1, "", " PTS")
+        number(mut h, x, y - 4.0, 21.0, LIME, 1.0, 0.0, g.kit.best, 1, "Personal best    ", "")
+        number(mut h, x - 136.0, y + 76.0, 32.0, WHITE, 1.0, 1.0, g.kit.pops, 1, "", "")
+        number(mut h, x, y + 76.0, 32.0, WHITE, 1.0, 1.0, g.kit.pops * 100 / max(1, g.kit.shots), 1, "", "%")
+        number(mut h, x + 136.0, y + 76.0, 32.0, LIME, 1.0, 1.0, g.kit.score / 10, 1, "+$", "")
+        letters(mut h, x - 136.0, y + 111.0, 16.0, WHITE, 1.0, "Plates")
+        letters(mut h, x, y + 111.0, 16.0, WHITE, 1.0, "Accuracy")
+        letters(mut h, x + 136.0, y + 111.0, 16.0, WHITE, 1.0, "Payout")
+        if g.touch {
+            return
+        }
+        hint(mut h, x - 138.0, y + 178.0, "ENTER", "Replay")
+        hint(mut h, x + 39.0, y + 178.0, "B", "Return")
+        return
+    }
+    heavy(mut h, 32.0, 47.0, if compact {
+        26.0
+    } else {
+        40.0
+    }, WHITE, 0.0, "BREAKWATER")
+    if !compact {
+        label(mut h, 34.0, 87.0, "PIER  7    /    SAN FRANCISCO")
+    }
+    rect(mut h, x - 63.0, 24.0, 126.0, 59.0, NIGHT, 0.85, 7.0)
+    number(mut h, x, 52.0, 37.0, if sec > 9.0 {
+        WHITE
+    } else {
+        PINK
+    }, 1.0, 1.0, (sec + 0.999).trunc_i32(), 2, "00:", "")
+    rect(mut h, x - 54.0, 77.0, 108.0 * sec / 45.0, 3.0, LIME, 1.0, 1.0)
+    number(mut h, w - 32.0, 46.0, if compact {
+        28.0
+    } else {
+        41.0
+    }, WHITE, 2.0, 1.0, g.kit.score, 4, "", " PTS")
+    if g.kit.combo > 0 {
+        number(mut h, w - 32.0, 86.0, 20.0, LIME, 2.0, 0.0, g.kit.combo, 1, "STREAK   ", "")
+    }
+    crosshair(mut h, g, x, y)
+    if g.hit > 0.0 {
+        number(mut h, x, y - 48.0 - g.hit * 45.0, 24.0, LIME, 1.0, 1.0, g.kit.points, 1, if g.kit.center {
+            "BULLSEYE   +"
+        } else {
+            "+"
+        }, "")
+    }
+    if g.kit.shots == 0 {
+        let at = if compact || g.touch {
+            x
+        } else {
+            206.0
+        }
+        let by = if compact || g.touch {
+            176.0
+        } else {
+            d - 117.0
+        }
+        rect(mut h, at - 174.0, by - 33.0, 348.0, 66.0, NIGHT, 0.77, 8.0)
+        letters(mut h, at, by - 11.0, 18.0, LIME, 1.0, "First shot starts the clock")
+        letters(mut h, at, by + 13.0, 15.0, WHITE, 1.0, if g.touch {
+            "Use the arrows to aim"
+        } else {
+            "Mouse or arrows to aim. Right-click to zoom."
+        })
+    }
+    if g.touch {
+        number(mut h, x, d - 49.0, 26.0, WHITE, 1.0, 1.0, g.rounds[i], 2, "", " RDS")
+    } else {
+        heavy(mut h, w - 33.0, d - 94.0, 22.0, WHITE, 2.0, model_name(i))
+        number(mut h, w - 34.0, d - 47.0, 38.0, WHITE, 2.0, 1.0, g.rounds[i], 2, "", "")
+        number(mut h, w - 94.0, d - 41.0, 17.0, LIME, 2.0, 0.0, mag(i), 2, "MAG   ", "")
+        hint(mut h, 33.0, d - 42.0, "B", "Return")
+        hint(mut h, 140.0, d - 42.0, "1 - 5", "Weapons")
+        if !compact {
+            hint(mut h, 303.0, d - 42.0, "R", "Reload")
+            hint(mut h, 409.0, d - 42.0, "SPACE", "Fire")
+        }
+    }
+}
+
+fn using_scope(g: Game) -> bool {
+    g.weapon == 3 && g.kit.zoom > 0.76 && g.reload <= 0.0 && first_view(g) && (g.inside < 0 || g.kit.trial == 1)
+}
+
+fn scope_hud(mut h: [f32], w: f32, d: f32) {
+    let x = w * 0.5
+    let y = d * 0.5
+    let r = min(x, y) * 0.86
+    let dark = 0x06080b
+    let size = max(w, d)
+    circle(mut h, x, y, r + size * 0.5, dark, 0.97, size)
+    for i in 0i32..9i32 {
+        circle(mut h, x, y, r - 2.0 - i.to_f32() * 3.0, dark, 0.46 - i.to_f32() * 0.047, 4.0)
+    }
+    circle(mut h, x, y, r + 3.0, 0x46596a, 0.79, 1.6)
+    circle(mut h, x, y, r + 16.0, 0x323942, 0.68, 5.0)
+    line(mut h, x - r, y, x + r, y, dark, 0.91, 1.08)
+    line(mut h, x, y - r, x, y + r, dark, 0.91, 1.08)
+    for i in 0i32..4i32 {
+        let a = i.to_f32() * PI * 0.5
+        let u = wave(a)
+        let v = cosine(a)
+        line(mut h, x + u * r * 0.68, y + v * r * 0.68, x + u * r, y + v * r, dark, 0.95, 4.32)
+        for j in 1i32..10i32 {
+            let l = j.to_f32() * r * 0.068
+            let step = if j % 3 == 0 {
+                8.1
+            } else {
+                3.7
+            }
+            line(mut h, x + u * l - v * step, y + v * l + u * step, x + u * l + v * step, y + v * l - u * step, dark, 0.94, 1.41)
+        }
+    }
+    circle(mut h, x, y, r * 0.12, dark, 0.54, 1.1)
+    label(mut h, x - 51.0, y + r - 44.0, "OVERLOOK   4X")
+}

@@ -1,0 +1,67 @@
+// Small, versioned profile, separate from the live physics/mission state.
+// The host only stores numbers. Range loan items are never part of a save.
+@export("record")
+pub fn record(g: Game, mut a: [f32]) {
+    let range = g.kit.trial > 0
+    a[0] = 1.0
+    a[1] = g.money.to_f32()
+    a[2] = g.owned.to_f32()
+    a[3] = if range {
+        g.kit.weapon.to_f32()
+    } else {
+        g.weapon.to_f32()
+    }
+    for i in 0i32..5i32 {
+        a[i + 4] = if range {
+            g.kit.saved[i].to_f32()
+        } else {
+            g.rounds[i].to_f32()
+        }
+        a[i + 9] = if range {
+            g.kit.spare[i].to_f32()
+        } else {
+            g.reserve[i].to_f32()
+        }
+    }
+    a[14] = g.kit.best.to_f32()
+    a[15] = g.runs.to_f32()
+    a[16] = g.kit.weather.to_f32()
+    a[17] = if g.mute {
+        1.0
+    } else {
+        0.0
+    }
+}
+
+@export("resume")
+pub fn resume(mut g: Game, a: [f32]) {
+    // Read all fields before changing any. Invalid or future versions
+    // should leave the session at the standard Russian Hill start.
+    if a.len() != 18usize || a[0] != 1.0 {
+        return
+    }
+    for i in 0i32..18i32 {
+        if !(a[i] >= 0.0 && a[i] <= 9999999.0 && a[i].floor() == a[i]) {
+            return
+        }
+    }
+    if a[2] < 1.0 || a[2] > 5.0 || a[3] >= a[2] || a[16] > 3.0 || a[17] > 1.0 {
+        return
+    }
+    for i in 0i32..5i32 {
+        if a[i + 4] > mag(i).to_f32() || a[i + 9] > 120.0 {
+            return
+        }
+    }
+    g.money = a[1].trunc_i32()
+    g.owned = a[2].trunc_i32()
+    g.weapon = a[3].trunc_i32()
+    for i in 0i32..5i32 {
+        g.rounds[i] = a[i + 4].trunc_i32()
+        g.reserve[i] = a[i + 9].trunc_i32()
+    }
+    g.kit.best = a[14].trunc_i32()
+    g.runs = a[15].trunc_i32()
+    g.kit.weather = a[16].trunc_i32()
+    g.mute = a[17] > 0.0
+}

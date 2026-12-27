@@ -1,57 +1,108 @@
 # Slime City
 
-Drive down Russian Hill at golden hour, pick up a package at the pier, then beat the clock across town. Slime City is a single-player 3D action game set in a fictional, condensed San Francisco waterfront. It runs in a browser and uses [Slime 0.0.8 in development](https://github.com/robzilla1738/slime/tree/6f1e67f8d11bb0c5a80480a3040f16ef7cd1d991).
+Start at the crest of Russian Hill in a Veloce GT. Run a delivery down to the waterfront, ride a Powell line cable car, or leave the car behind and explore on foot. This is an original single-player game set in a condensed, fictional San Francisco.
 
-![Driving from Russian Hill toward the Golden Gate at sunset](screenshots/russian-hill.jpg)
+[**Download the standalone game**](https://github.com/robzilla1738/slime-city/raw/refs/heads/main/index.html) · [Slime 0.0.8 compiler revision](https://github.com/robzilla1738/slime/tree/6f1e67f8d11bb0c5a80480a3040f16ef7cd1d991) · [Game source](src) · [Tests](tests/game.slime)
+
+![The Powell cable car, hillside shops, wet pavement and the Veloce GT at sunset](screenshots/russian-hill.jpg)
 
 ## Play
 
-[Download the standalone page](https://github.com/robzilla1738/slime-city/raw/refs/heads/main/index.html) and open it in a desktop browser with WebGL 2 and hardware acceleration. All art, fonts, shaders, audio synthesis and game code are embedded. If your browser restricts local pages, serve this directory with `python3 -m http.server 3000 --bind 127.0.0.1` and open [localhost](http://127.0.0.1:3000/). Sound starts with your first key or tap.
+Save `index.html` and open it in a desktop browser with WebGL 2 and hardware acceleration. The file includes the game, textures, fonts, shaders and audio synthesis. Sound starts with the first key or tap. For a stable local save location, run `python3 -m http.server 3000 --bind 127.0.0.1` in this directory and visit [localhost](http://127.0.0.1:3000/).
 
-**Your first run** starts in a Veloce GT. Drive straight downhill and brake before the lime marker. Stop, press **F**, walk around the car to the deli on the right and press **E**. Walk up to the counter and press **E** again. You have 105 seconds to get the parcel to June's Mart. A successful delivery unlocks the coastal sprint.
+**First delivery.** Drive straight down the hill. Brake at the lime marker by Pier 39 Deli, press **F** to get out, then walk over to the right-hand storefront. Press **E** to go inside. Walk up to the counter and press **E** again to take the parcel. You have 105 seconds to reach June’s Mart. Deliver it for $850 and a shot at the 72-second coastal sprint.
 
-| Action | Driving | Walking |
+**A shorter session.** Press **B** anywhere for the Breakwater challenge. The first shot starts a 45-second round. Five moving targets award points for hits, bullseyes and streaks. The range lends you the whole collection, pays $1 for every 10 points, and restores your street equipment when you leave. Press **Enter** after the round for another try or **B** to return.
+
+| Control | In a vehicle | On foot |
 | --- | --- | --- |
-| Move | W / S to accelerate and brake or reverse, A / D to steer | WASD to move, left / right arrows to turn |
-| Look | Drag to orbit, Q to look back, C to cycle cameras | Hold right mouse and drag to turn |
-| Shift | Boost | Sprint |
-| Space | Handbrake | Fire, or left-click |
-| F | Exit when stopped | Enter a stopped car or leave a shop |
-| E / G | | E to enter or transact, G to rob a register |
-| Q / 1–3 / R | | Cycle, select or reload a weapon |
-| M / P | City map / pause and controls | Same |
-| V / H / T | Mute / hide HUD / recover at the start | Same |
+| W A S D | Throttle, brake or reverse, steer | Move and strafe |
+| Shift / Space | Boost / handbrake | Sprint / fire |
+| Mouse | Drag to look around | Left-click to fire, hold right to aim |
+| Arrows | Drive and steer | Turn, look up and down in first person |
+| C | Cycle chase, wide and hood views | Switch first and third person |
+| F | Exit at low speed | Enter your car, hold to steal another, or leave a shop |
+| E | Sell a stolen car at Sunset Auto | Enter, buy, take or deliver a parcel, board a stopped cable car |
+| G | | Rob the register at a counter |
+| Q | Look back | Cycle guns |
+| 1–5 / R | | Select a weapon / reload |
+| M / P | Map / pause and controls | Same |
+| N / J | Cycle lighting / orbit downtown | Same outdoors |
+| V / H / T | Mute / hide HUD / recover at Russian Hill | Same |
+| I / B | Inspect weapons / pier challenge | Same |
 
-Landscape touch controls are available. Keyboard and mouse provide the full set of actions.
+Use a keyboard and mouse for all actions. Landscape touch controls cover movement, vehicles, commerce, combat and the range. In first person, click for relative mouse movement. Escape releases the pointer. In the **J** skyline view, drag or use left and right to orbit, use up and down for altitude, and press **J** to return. Street time stops while the skyline, map, inspection view or range is open.
 
-| | |
+| Pacific daylight | Rain at blue hour |
 | --- | --- |
-| ![The coupe on a hill](screenshots/angle.jpg) | ![Walking toward the bay](screenshots/courier.jpg) |
-| ![Inside the deli](screenshots/shop.jpg) | ![Waterfront and suspension bridge](screenshots/water.jpg) |
+| ![Looking down Powell in daylight](screenshots/daylight.jpg) | ![Wet pavement, night windows and headlights](screenshots/rain.jpg) |
 
 ## Around town
 
-* **Pier 39 Deli** starts deliveries and sells food for health. **June's Mart** accepts packages and sells body armor.
-* **Pacific Arms** stocks a shotgun, a carbine and ammunition. The player starts with a pistol.
-* **Sunset Auto** repaints the last car you drove. Parked and stopped traffic vehicles are driveable.
-* Gunfire and robberies attract patrols. Break their line of sight and keep moving until the stars clear.
+The 48-block grid has 107 enterable shop addresses across eight business types. Branches reuse layouts, with a separate register and cooldown at each address. The four main destinations are marked on the map.
 
-This is a playable prototype with 48 blocks, four enterable businesses and two repeatable jobs. The bridge, distant skyline and boats are scenery. Vehicle physics, pedestrian routines, collisions and police pursuit are simplified. Progress lasts for the current page session.
+| Destination | What to do |
+| --- | --- |
+| D · Pier 39 Deli | Start the delivery or buy a meal during a run |
+| A · Pacific Arms | Buy the next weapon with E or replenish owned ammunition for $95 with R |
+| S · Sunset Auto | Go inside for a $180 respray or stop at the street marker to sell a stolen car |
+| J · June’s Mart | Hand over the parcel or buy body armor |
+| Caffe Roma / Bay Market | Buy coffee for 25 health or groceries for 85 health |
+| Golden State | Change your jacket for $65 |
+| Beacon Books | Buy a $25 parking guide to show parked cars on the map |
+
+**Traffic and witnesses.** Pedestrians gather outside shops, wait at crossings, flee danger and report visible thefts. Hold **F** beside a stopped vehicle. Letting go or moving out of range cancels the attempt. An occupied car triggers an immediate report. A witness to a parked-car theft takes a moment to call. Break sight with patrols and wait for the stars to clear. With no active delivery or race, the route switches to Sunset Auto while you drive a stolen car. Stop at the marker and press **E** for $520. Returning to a car you already took requires a tap of **F**.
+
+**Cable cars.** The orange marks on the map follow the two Powell cars. Walk up beside a stopped car, press **E** to board and **F** to leave at a stop. Look for the next one if the first has already left.
+
+| Inside Bay Market | Evading a patrol |
+| --- | --- |
+| ![A shopkeeper and produce shelves at Bay Market](screenshots/market.jpg) | ![Taking a car across town after a witness reports the theft](screenshots/pursuit.jpg) |
+
+## Pacific Arms
+
+Press **I** to inspect any model. Drag or use the arrow keys to rotate it, select with **1–5**, and press **Space** to animate the action. The shop, first-person view, third-person view and inspector share the same procedurally built meshes.
+
+| Key | Model | Capacity | Street price |
+| --- | --- | --- | --- |
+| 1 | Kestrel 9 pistol | 12 | Starting equipment |
+| 2 | Bison 12 pump shotgun | 7 | $400 |
+| 3 | Falcon R carbine | 30 | $650 |
+| 4 | Overlook scoped rifle | 8 | $950 |
+| 5 | Swift K compact automatic | 32 | $575 |
+
+The shotgun loads one shell at a time and can interrupt a reload to fire. Hold right mouse for the rifle’s 4× sight. Recoil, recovery, reload time, sound and moving parts vary by weapon. Buildings, terrain and vehicles block shots.
+
+| Kestrel 9 | Overlook |
+| --- | --- |
+| ![Serrated pistol slide and sculpted grip](screenshots/kestrel.jpg) | ![Scoped rifle with cutout stock and bipod](screenshots/overlook.jpg) |
+| ![Compact automatic with a curved magazine](screenshots/swift.jpg) | ![Looking through the rifle sight on the pier](screenshots/scope.jpg) |
+
+| At the Pacific Arms counter | Breakwater results |
+| --- | --- |
+| ![Shopkeeper with the five models on display](screenshots/pacific-arms.jpg) | ![Score, accuracy, best streak and cash earned](screenshots/breakwater.jpg) |
+
+## Saves and scope
+
+The browser stores cash, weapon ownership, selection, ammunition, completed runs, range best, weather and mute preference in `slime-city.profile` when local storage is available. Position, active missions, heat, vehicles, the parking guide and clothing reset on page load. Private browsing and local-file policies can limit saving.
+
+This is a playable browser prototype. Its geography and streets are compressed. Bridges, headlands, boats and the distant skyline are scenery. Traffic, contact physics, crowd behavior and patrols use simplified simulations. Reflections and shadows are demanding on software renderers. Cycle **N** to dry golden hour to skip the reflection pass.
 
 ## What runs in Slime
 
 | Source | Responsibility |
 | --- | --- |
-| [play](src/play.slime), [simulation](src/simulation.slime), [jobs](src/jobs.slime) | Input interpretation, cameras, traffic, driving, combat, pursuit, commerce and missions |
-| [bay](src/bay.slime), [blocks](src/blocks.slime), [mesh](src/mesh.slime) | Terrain, street grid, facades, bridge cables, palms and triangle generation |
-| [garage](src/garage.slime), [actors](src/actors.slime) | Vehicle body sections, moving wheels, articulated characters and shop interiors |
-| [light](src/light.slime) | Slime GPU vertex and fragment stages, shadow projection, surface materials, environment reflections and water |
-| [hud](src/hud.slime), [interface](src/interface.slime), [print](src/print.slime) | Vector display lists, touch layout, map, instruments and sign atlas |
-| [sound](src/sound.slime) | PCM synthesis for engines, sirens, impacts, gunfire and notifications |
-| [pack](host/pack.slime) | Native offline packer using C standard I/O |
-| [game tests](tests/game.slime) | Input replay and simulation checks |
+| [play](src/play.slime), [simulation](src/simulation.slime), [handling](src/handling.slime) | Input interpretation, cameras, driving, suspension, grip and skid marks |
+| [civic](src/civic.slime), [market](src/market.slime), [jobs](src/jobs.slime), [profile](src/profile.slime) | Pedestrians, theft, witnesses, shops, combat, patrols, delivery, racing and save validation |
+| [bay](src/bay.slime), [blocks](src/blocks.slime), [skyline](src/skyline.slime), [mesh](src/mesh.slime) | Terrain, architecture, bridges, waterfront and triangle generation |
+| [garage](src/garage.slime), [transit](src/transit.slime), [actors](src/actors.slime) | Cars, cable cars, signals, articulated characters and interiors |
+| [armory](src/armory.slime), [collection](src/collection.slime), [finish](src/finish.slime), [viewmodel](src/viewmodel.slime) | Five weapon meshes, moving parts, hand placement, cases and inspection |
+| [light](src/light.slime) | Slime GPU stages, materials, projected shadows, weather, reflections and muzzle lighting |
+| [breakwater](src/breakwater.slime), [range HUD](src/range_hud.slime) | Scoring, range targets, magnification, inspection and range displays |
+| [hud](src/hud.slime), [interface](src/interface.slime), [print](src/print.slime) | Vector commands, touch layout, map, instruments and sign atlas |
+| [sound](src/sound.slime), [pack](host/pack.slime) | PCM synthesis and the native standalone page packer |
 
-The [browser adapter](host/page.html) is HTML, CSS and JavaScript. It loads the WebAssembly module, forwards raw input, handles browser memory, submits WebGL buffers, executes Canvas commands and queues Web Audio samples. Game logic and shader source are in Slime. Naga translates the Slime-generated WGSL to GLSL ES at build time.
+The [browser adapter](host/page.html) is HTML, CSS and JavaScript. It loads WebAssembly, forwards raw input, submits WebGL buffers, executes Canvas commands, queues audio samples and stores a numeric profile. Gameplay, models, shaders, audio synthesis, UI logic, tests and the packer are written in Slime. Naga translates Slime-generated WGSL to GLSL ES at build time.
 
 ## Rebuild
 

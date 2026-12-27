@@ -1,0 +1,338 @@
+// One camera convention for the range, first person on foot, and the
+// turntable. The center ray is independent of aspect ratio and resolution.
+fn eye_view(g: Game, aspect: f32, w: f32, d: f32) -> Exposure {
+    let range = g.kit.trial > 0
+    let studio = g.kit.inspect
+    let yaw = if studio {
+        0.0
+    } else if range {
+        g.kit.heading
+    } else {
+        g.yaw
+    }
+    let flat = if range {
+        g.kit.elevation
+    } else {
+        g.kit.pitch
+    }
+    let pitch = if studio {
+        0.0
+    } else {
+        flat + g.kit.kick * 0.044
+    }
+    let f = north(yaw) * cosine(pitch) + rise(wave(pitch))
+    let r = east(yaw)
+    let u = cross(f, r)
+    let sway = if range {
+        0.0
+    } else {
+        g.bob * wave(g.stride) * 0.025 * (1.0 - g.kit.zoom)
+    }
+    let p = if studio {
+        rise(0.0)
+    } else if range {
+        vec3(0.0, 1.85, 202.0)
+    } else {
+        g.p + rise(1.68 + abs(sway)) + r * sway
+    }
+    let zoom = if studio {
+        min(1.52, aspect * 1.07)
+    } else {
+        min(1.49, aspect * 1.52) * (1.0 + g.kit.zoom * if g.weapon == 3 && g.reload <= 0.0 {
+            3.0
+        } else if g.weapon == 4 {
+            0.32
+        } else {
+            0.56
+        })
+    }
+    let light = if studio {
+        vec3(-0.32, 0.74, -0.65)
+    } else {
+        vec3(0.49, 0.52, 0.78)
+    }
+    let time = if range {
+        45.0 - g.kit.seconds
+    } else {
+        g.time
+    }
+    let car = g.cars[g.vehicle]
+    let right = east(car.yaw)
+    Exposure { eye: vec4(p, time), right: vec4(r, zoom / aspect), up: vec4(u, zoom), front: vec4(f, 0.0), light: vec4(unit(light), 0.0), anchor: vec4(p + f * 14.0, 0.0), ride: vec4(car.p.x, car.p.z, right.x, right.z), effects: vec4(0.0, 0.0, w, d), flare: vec4(0.0, 0.0, 0.0, 0.0) }
+}
+
+fn turntable(mut b: [f32], g: Game) {
+    sheet(mut b, dz(9.0), dx(40.0), rise(40.0), ink(0x202632, 51.0))
+    let i = g.kit.item
+    let a = g.kit.spin
+    let scale = match i {
+        0 => 0.039,
+        1 => 0.0173,
+        3 => 0.0156,
+        4 => 0.0236,
+        _ => 0.0197,
+    }
+    let center = match i {
+        0 => 6.1,
+        1 => 19.0,
+        3 => 21.0,
+        4 => 3.0,
+        _ => 12.0,
+    }
+    let lift = match i {
+        0 => 4.6,
+        1 => 3.3,
+        3 => 2.2,
+        4 => 5.7,
+        _ => 2.5,
+    }
+    let t = cant(mount(vec3(0.0, 0.022, 1.05), east(a), rise(1.0), north(a), scale), g.kit.bank)
+    let slide = max(0.0, 1.0 - abs(g.kit.demo - 0.8) * 5.0)
+    let release = max(0.0, wave(g.kit.demo * PI * 1.35))
+    weapon_mesh(mut b, offset(t, 0.0, lift, -center), i, slide, release)
+}
+
+fn plate_rack(mut b: [f32], g: Game) {
+    let iron = metal(0x3b4047)
+    for j in 0i32..2i32 {
+        let s = j.to_f32() * 2.0 - 1.0
+        for k in 0i32..12i32 {
+            let o = vec3(s * 8.24, 0.13, k.to_f32() * 4.0 + 203.0)
+            block(mut b, o + rise(0.49), 0.154, 1.29, 0.155, iron)
+            block(mut b, o + rise(0.98) + dz(2.0), 0.11, 0.08, 4.04, iron)
+            block(mut b, o + rise(0.47) + dz(2.0), 0.08, 0.043, 4.04, iron)
+        }
+    }
+    for k in 0i32..136i32 {
+        let z = k.to_f32() * 0.34 + 202.0
+        block(mut b, vec3(0.0, 0.161, z), 17.98, 0.017, 0.325, ink(if k % 3 == 0 {
+            0x886e59
+        } else {
+            0x9d8267
+        }, 47.0))
+    }
+    for i in 0i32..5i32 {
+        let p = lane_center(i, g.kit.seconds)
+        let r = plate_radius(i)
+        let drop = smooth(0.0, 0.32, g.kit.cooldown[i])
+        let y = p.y * (1.0 - drop)
+        let pos = vec3(p.x, y, p.z)
+        let stand = vec3(p.x, 0.25, p.z + 0.19)
+        block(mut b, stand, 1.34, 0.162, 0.74, iron)
+        block(mut b, stand + rise(0.41 * y), 0.097, 0.88 * y, 0.1, iron)
+        if drop < 1.0 {
+            let t = mount(pos, dx(1.0), rise(1.0), dz(1.0), r * (1.0 - drop))
+            barrel(mut b, offset(t, 0.0, 0.0, 0.08), 1.048, 0.13, iron)
+            for j in 0i32..5i32 {
+                let radius = match j {
+                    0 => 1.0,
+                    1 => 0.93,
+                    2 => 0.63,
+                    3 => 0.54,
+                    _ => 0.34,
+                }
+                let col = match j {
+                    0 => 0xffda92,
+                    1 => 0x202735,
+                    2 => 0xf4eee6,
+                    3 => 0x21242b,
+                    _ => 0xff5027,
+                }
+                barrel(mut b, offset(t, 0.0, 0.0, -0.012 * j.to_f32()), radius, 0.01, ink(col, 7.0))
+            }
+        }
+    }
+}
+
+fn sleeve(mut b: [f32], t: Basis, e: Exposure, hand: vec3, side: f32) {
+    let start = b[0].trunc_i32()
+    let elbow = e.eye.xyz + e.right.xyz * (side * 0.31) - e.up.xyz * 0.37 + e.front.xyz * 0.098
+    let palm = hand - t.f * 3.5
+    let cuff = palm + (elbow - palm) * 0.21
+    let r = e.right.xyz
+    let glove = grip(0x2c2f30)
+    tailor(mut b, r, cuff, elbow, 0.056, 0.088, 0.06, 0.089, 241.0 + side * 199.0, 241.0 + side * 166.0, 555.0, 399.0, 24.0, ink(0x554a42, 52.0), 16)
+    tailor(mut b, r, palm, cuff, 0.043, 0.053, 0.048, 0.054, 0.0, 0.0, 0.0, 0.0, 0.0, glove, 14)
+    tailor(mut b, r, cuff, cuff + (elbow - cuff) * 0.132, 0.061, 0.066, 0.062, 0.068, 0.0, 0.0, 0.0, 0.0, 0.0, grip(0x171a23), 14)
+    oval(mut b, palm, vec3(0.047, 0.048, 0.051), 14, 8, glove)
+    for j in 0i32..4i32 {
+        let f = j.to_f32()
+        let p = if side > 0.0 {
+            hand + t.u * (2.66 - f * 1.72) + t.r * 2.84
+        } else {
+            hand + t.f * (f * 1.94 - 2.82) - t.r * 2.8
+        }
+        let dir = if side > 0.0 {
+            t.f
+        } else {
+            t.u
+        }
+        let knuckle = p + dir * 1.81
+        let end = knuckle + dir * 0.64 - t.r * side * 2.49
+        rod(mut b, p - dir * 1.84, knuckle, 0.0107, glove)
+        oval(mut b, knuckle, vec3(0.0113, 0.0113, 0.012), 9, 5, grip(0x454849))
+        rod(mut b, knuckle, end, 0.01, glove)
+    }
+    let thumb = hand - t.f * 3.36 + t.u * 1.93 - t.r * side * 2.43
+    rod(mut b, thumb, thumb + t.f * 4.4 + t.u * 1.6, 0.014, glove)
+    unwrap(mut b, start, t)
+}
+
+fn muzzle_fx(mut b: [f32], g: Game, t: Basis) {
+    let nozzle = local(t, 0.0, 0.25, prop_length(g.weapon))
+    let age = g.kit.age
+    if g.flash > 0.0 {
+        if (g.beam - nozzle).len() > 1.0 {
+            rod(mut b, nozzle + t.f * 8.0, g.beam, 0.0017, ink(0xffd987, 7.0))
+        }
+    }
+    if age < 0.26 && g.kit.impact {
+        for i in 0i32..9i32 {
+            let v = t.r * ((rand(i) - 0.5) * 512.0) + t.u * (rand(i + 19) * 452.0) - t.f * (rand(i + 47) * 326.0)
+            let p = g.beam + v * age - rise(age * age * 5.9)
+            rod(mut b, p, p + v * 0.026, 0.012, ink(if i % 2 == 0 {
+                0xffc36c
+            } else {
+                0xfffbea
+            }, 7.0))
+        }
+    }
+    let elapsed = if g.weapon == 1 {
+        age - 0.24
+    } else {
+        age
+    }
+    if elapsed >= 0.0 && elapsed < 0.46 {
+        let p = offset(t, 3.3 + elapsed * 148.0, elapsed * (92.0 - 525.0 * elapsed), 6.1 - elapsed * 29.0)
+        let shell = lean(cant(p, elapsed * 23.0), elapsed * 41.0)
+        if g.weapon == 1 {
+            barrel(mut b, shell, 0.83, 4.2, metal(0xa34027))
+            barrel(mut b, offset(shell, 0.0, 0.0, -1.74), 0.86, 0.8, metal(0xe1aa5c))
+        } else {
+            barrel(mut b, shell, 0.56, 2.43, metal(0xe1aa5c))
+        }
+        barrel(mut b, offset(shell, 0.0, 0.0, -1.09), 0.62, 0.24, metal(0xeec17a))
+    }
+}
+
+fn weapon_pose(g: Game, e: Exposure, p: vec3) -> Basis {
+    let first = first_view(g)
+    let w = g.weapon
+    let charge = g.kit.kick
+    let duration = reload_time(w)
+    let load = wave(g.reload / duration * PI)
+    let z = g.kit.zoom * (1.0 - load)
+    let hip = 1.0 - z
+    let sock = match w {
+        0 => 0.346,
+        1 => 0.47,
+        3 => 0.553,
+        4 => 0.481,
+        _ => 0.465,
+    }
+    let sights = match w {
+        0 => 2.57,
+        1 => 3.43,
+        3 => 8.38,
+        4 => 4.61,
+        _ => 6.46,
+    }
+    let scale = if first {
+        0.0123
+    } else {
+        0.012
+    }
+    let r = e.right.xyz
+    let u = e.up.xyz
+    let f = e.front.xyz
+    let step = if g.kit.trial > 0 {
+        0.0
+    } else {
+        g.bob * wave(g.stride) * 0.013
+    }
+    let breath = wave(g.time * 2.9 + e.eye.w * 0.17) * 0.0028
+    let x = (0.152 + step + breath) * hip - load * 0.08
+    let y = (if w == 3 {
+        0.194
+    } else {
+        0.142
+    } + abs(step) + breath) * hip + sights * scale * z - load * 0.04
+    let aim = unit(f - r * (if w == 0 {
+        0.201
+    } else {
+        0.119
+    } * hip) + u * (if w == 0 {
+        0.148
+    } else {
+        0.058
+    } * hip))
+    let right = unit(cross(u, aim))
+    let o = e.eye.xyz + r * x - u * y + f * (sock - charge * 0.042)
+    let socket = if first {
+        mount(o, right, cross(aim, right), aim, scale)
+    } else {
+        mount(p + rise(1.461 + abs(step)) + east(g.yaw) * 0.174 + north(g.yaw) * (if w == 0 {
+            0.549
+        } else {
+            0.389
+        } + g.bob * 0.073), r, u, f, scale)
+    }
+    cant(lean(socket, charge * 0.207 + load * 0.27), -0.063 * hip - load * 1.14)
+}
+
+fn slide_action(g: Game) -> f32 {
+    if g.weapon == 1 {
+        max(0.0, 1.0 - abs(g.kit.age - 0.36) * 4.9)
+    } else {
+        max(0.0, 1.0 - g.kit.age * 11.4)
+    }
+}
+
+// Both views use the same grip points through the entire action cycle.
+fn support_hand(t: Basis, g: Game) -> vec3 {
+    let load = wave(g.reload / reload_time(g.weapon) * PI)
+    let grip = match g.weapon {
+        0 => 3.0,
+        1 => 34.7 - slide_action(g) * 10.2,
+        4 => 25.76,
+        _ => 27.0,
+    }
+    let socket = match g.weapon {
+        0 => -3.21,
+        1 => 6.0,
+        _ => 11.45,
+    }
+    let reach = match g.weapon {
+        0 => 11.7,
+        1 => 1.47,
+        _ => 17.1,
+    }
+    local(t, -1.38, -6.07 - load * reach, grip * (1.0 - load) + load * socket)
+}
+
+fn armed(mut b: [f32], g: Game, e: Exposure, p: vec3) {
+    if using_scope(g) {
+        return
+    }
+    let t = weapon_pose(g, e, p)
+    let w = g.weapon
+    let first = first_view(g)
+    let action = slide_action(g)
+    let load = wave(g.reload / reload_time(w) * PI)
+    weapon_mesh(mut b, t, w, action, load)
+    if first {
+        sleeve(mut b, t, e, local(t, 0.0, -6.59, if w == 1 {
+            -6.9
+        } else {
+            -0.66
+        }), 1.0)
+        let hand = support_hand(t, g)
+        if w == 1 && g.reload > 0.0 {
+            let shell = offset(t, -1.21, -6.19, 6.38)
+            barrel(mut b, shell, 0.87, 4.42, metal(0x982e1e))
+            barrel(mut b, offset(shell, 0.0, 0.0, -1.87), 0.91, 0.76, metal(0xe1a851))
+        }
+        sleeve(mut b, t, e, hand, -1.0)
+    }
+    muzzle_fx(mut b, g, t)
+}

@@ -1,15 +1,69 @@
+// Layer a short transient, a falling resonant body, then two diffuse
+// reflections. All voices share a deterministic filtered-noise source.
+fn report_duration(w: i32) -> f32 {
+    match w {
+        0 => 0.236,
+        1 => 0.429,
+        2 => 0.163,
+        3 => 0.485,
+        _ => 0.135,
+    }
+}
+
+fn report(remaining: f32, w: i32, noise: f32, low: f32, bass: f32) -> f32 {
+    let length = report_duration(w)
+    let t = max(0.0, length - remaining)
+    let env = min(1.0, remaining / length)
+    let pitch = match w {
+        0 => 629.0,
+        1 => 328.0,
+        2 => 749.0,
+        3 => 431.0,
+        _ => 971.0,
+    }
+    let boom = wave(t * pitch + 1.97 * wave(t * 98.0)) * 0.53 + bass * 3.39
+    let crack = noise * max(0.0, 1.0 - t * 37.0) * 1.72
+    let decay = if w == 1 {
+        1.6
+    } else {
+        1.08
+    }
+    let energy = env * env
+    crack + energy * decay * (boom + low * 2.83 + noise * 0.4 * energy)
+}
+
 @export("sound")
 pub fn sound(mut g: Game, mut buf: [f32], rate: f32) {
     let dt = 1.0 / rate
-    let velocity = abs(g.speed)
+    let world = !g.city.sky && !g.kit.inspect && g.kit.trial == 0
+    let velocity = if world {
+        abs(g.speed)
+    } else {
+        0.0
+    }
+    let slide = if world && g.car >= 0 {
+        g.chassis.skid
+    } else {
+        0.0
+    }
+    let rain = if g.kit.weather == 2 && !g.kit.inspect && (g.inside < 0 || !world) {
+        0.024
+    } else {
+        0.0
+    }
+    let bell_level = if world && g.inside < 0 {
+        0.149 * clamp(1.0 - min(distance(g.p, g.cars[1].p), distance(g.p, g.cars[8].p)) / 44.0, 0.0, 1.0)
+    } else {
+        0.0
+    }
     let gear = min(5.0, (velocity / 8.2).floor())
     let hz = 31.0 + velocity * 4.4 - gear * 18.0
-    let idle = if g.car < 0 {
+    let idle = if g.car < 0 || !world {
         0.0
     } else {
         0.032 + velocity * 0.0026
     }
-    let siren = if g.heat > 0.0 && g.inside < 0 {
+    let siren = if world && g.heat > 0.0 && g.inside < 0 {
         0.049
     } else {
         0.0
@@ -27,15 +81,46 @@ pub fn sound(mut g: Game, mut buf: [f32], rate: f32) {
         let a = g.motor
         g.noise = g.noise.wrapping_mul(1664525).wrapping_add(1013904223)
         let noise = (g.noise >> 8 & 65535).to_f32() / 32768.0 - 1.0
+        g.kit.noise += (noise - g.kit.noise) * min(1.0, dt * 9600.0)
+        g.kit.tail += (g.kit.noise - g.kit.tail) * min(1.0, dt * 1430.0)
+        let low = g.kit.noise
+        let bass = g.kit.tail
         let engine = (wave(a) + 0.51 * wave(2.0 * a) + 0.41 * wave(a * 4.0) + 0.16 * noise) * idle
         let alert = wave(t * 4290.0 + 193.0 * wave(t * 6.12)) * siren
-        let shot = (noise * 0.63 + 0.55 * wave(g.bang * 611.0)) * min(1.0, g.bang * g.bang * 22.0)
+        let shot = if g.bang > 0.0 {
+            report(g.bang, g.kit.report, noise, low, bass)
+        } else {
+            0.0
+        }
+        let trail = g.kit.echo
+        let echo = max(0.0, 1.0 - abs(trail - 0.514) * 15.0) + max(0.0, 1.0 - abs(trail - 0.316) * 6.9) * 0.49
+        let air = if g.kit.inspect {
+            0.0
+        } else {
+            (0.041 + 0.021 * wave(0.92 * t) + velocity * 0.0032) * bass + rain * (noise * 0.62 + low * 0.87)
+        }
+        let rack = g.kit.rack
+        let click = max(0.0, 1.0 - abs(rack - 0.018) * 67.0) + max(0.0, 1.0 - abs(rack - 0.063) * 106.0)
+        let latch = click * (0.27 * noise + 0.135 * wave(rack * 17830.0) + 0.16 * wave(rack * 10509.0)) + rack * low
+        let skid = slide * (0.085 * wave(5241.0 * t + wave(t * 96.0) * 3.2) + low * 0.109 + noise * 0.026)
+        let foot = g.kit.step * (1.13 * bass + 0.52 * low + 0.33 * wave(g.kit.step * 579.0))
+        g.kit.rack = decay(rack, dt)
+        g.kit.echo = decay(trail, dt)
+        g.kit.step = decay(g.kit.step, dt)
         let hit = g.thud * (wave(g.thud * 352.0) + noise * 0.5)
         let ui = g.ding * 0.25 * wave(g.ding * 3920.0)
         g.ding = decay(g.ding, dt)
         g.bang = decay(g.bang, dt)
         g.thud = decay(g.thud, dt)
-        let mixed = engine + alert + shot + hit + ui
+        let ring = g.city.bell
+        let tone = ring * ring * 0.49 + max(0.0, 0.91 - ring * 0.73) * if ring > 0.0 && ring < 0.85 {
+            ring
+        } else {
+            0.0
+        }
+        let bell = bell_level * tone * (wave(ring * 5809.0) + wave(ring * 12991.0) * 0.52 + wave(ring * 18324.0) * 0.16)
+        g.city.bell = decay(ring, dt)
+        let mixed = bell + engine + alert + shot + hit + ui + echo * (low * 0.34 + bass * 0.42) + latch + air + skid + foot
         buf[i] = if g.mute || g.pause || g.map {
             0.0
         } else {

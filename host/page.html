@@ -26,7 +26,9 @@ async function boot(){
  const {instance:{exports:x}}=await WebAssembly.instantiate(Uint8Array.from(atob('@@build/city.wasm@@'),c=>c.charCodeAt(0)));
  const allocate=n=>x.__slime_bump_alloc(n,16);
  const state=allocate(x.capacity(0));
- const slots=Array.from({length:6},(_,i)=>{let n=x.capacity(i+1);const at=allocate(n*4),ref=allocate(8);new Uint32Array(x.memory.buffer,ref,2).set([at,n]);return [at,n,ref]});
+ const slot=n=>{const at=allocate(n*4),ref=allocate(8);new Uint32Array(x.memory.buffer,ref,2).set([at,n]);return [at,n,ref]};
+ const slots=Array.from({length:6},(_,i)=>slot(x.capacity(i+1)));
+ const save=slot(x.capacity(11));
  const [mesh,uniform,hud,keys,audio,batches]=slots;
  const view=slot=>new Float32Array(x.memory.buffer,...slot);
  const canvas=el('screen'), gl=canvas.getContext('webgl2',{alpha:false,antialias:true});
@@ -42,7 +44,7 @@ async function boot(){
   if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
   gl.useProgram(p);
   for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORM_BLOCKS);i++)gl.uniformBlockBinding(p,i,0);
-  for(let i=0;i<9;i++)gl.uniform1i(gl.getUniformLocation(p,'_group_1_binding_'+i+'_fs'),i);
+  for(let i=0;i<15;i++)gl.uniform1i(gl.getUniformLocation(p,'_group_1_binding_'+i+'_fs'),i);
   return p;
  }
  const main=link('vs','fs'),depth=link('ds','df');
@@ -104,16 +106,48 @@ async function boot(){
   gl.bufferData(gl.ARRAY_BUFFER,data.subarray(1,data[0]),dynamic?gl.STREAM_DRAW:gl.STATIC_DRAW);
   return batch;
  }
- const maps=['@@assets/homes.jpg@@','@@assets/bay.jpg@@','@@assets/pavement.jpg@@','@@assets/coupe.jpg@@','@@assets/courier.jpg@@','@@assets/retail.jpg@@','@@assets/frond.webp@@'];
+ const maps=['@@assets/homes.jpg@@','@@assets/bay.jpg@@','@@assets/pavement.jpg@@','@@assets/coupe.jpg@@','@@assets/courier.jpg@@','@@assets/retail.jpg@@','@@assets/frond.webp@@','@@assets/materials.jpg@@','@@assets/shopfronts.jpg@@','@@assets/locals.jpg@@','@@assets/downtown.jpg@@','@@assets/mercantile.jpg@@'];
  await Promise.all(maps.map(async(data,i)=>{
    const pic=new Image();pic.src='data:image/'+(i===6?'webp':'jpeg')+';base64,'+data;await pic.decode();
-   tex(i+2,gl.LINEAR);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,pic);
+   tex(i<8?i+2:i+3,gl.LINEAR);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,pic);
    gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
  }));
+ // Optional color attachment. The second uniform block supplies its size and view.
+ const scratch=tex(10,gl.LINEAR),offscreen=gl.createFramebuffer(),zbuf=gl.createRenderbuffer();
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+ let sw=0,sh=0;
+ function resizeAttachment(w,h){
+  if(sw===w&&sh===h)return;
+  sw=w;sh=h;gl.activeTexture(gl.TEXTURE10);gl.bindTexture(gl.TEXTURE_2D,scratch);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,offscreen);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,scratch,0);
+  gl.bindRenderbuffer(gl.RENDERBUFFER,zbuf);
+  gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,w,h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,zbuf);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Missing color attachment support');
+ }
  const objects=[];
  for(let i=0;i<x.capacity(10);i++){x.construct(i,mesh[2]);objects.push(upload(null,false))}
  const moving=objects.length;
  x.start(state);
+ const saveName='slime-city.profile';
+ let previous='',available=true;
+ try{
+  const values=JSON.parse(localStorage.getItem(saveName));
+  if(Array.isArray(values)&&values.length===save[1]&&values.every(Number.isFinite)){
+   view(save).set(values);x.resume(state,save[0],save[1]);
+  }
+ }catch{}
+ function sync(){
+  if(!available)return;
+  x.record(state,save[2]);
+  const data=JSON.stringify(Array.from(view(save)));
+  if(previous!==data){
+   try{localStorage.setItem(saveName,data);previous=data}catch{available=false}
+  }
+ }
+ addEventListener('pagehide',sync);
  const overlay=el('ui'),ctx=overlay.getContext('2d'),input=view(keys);
  let ac,playAt=0;
  function unlock(){
@@ -136,7 +170,7 @@ async function boot(){
  onblur=()=>{input.fill(0);pointers.clear();input[512]=1};
  oncontextmenu=e=>e.preventDefault();
  onpointerdown=e=>{
-  unlock();overlay.setPointerCapture(e.pointerId);
+  unlock();if(e.pointerType==='mouse')return;overlay.setPointerCapture(e.pointerId);
   if(e.pointerType==='touch'){
    for(let i=520;i<540;i+=4)if(!input[i]){pointers.set(e.pointerId,i);input.set([1,e.clientX,e.clientY,1],i);break}
   }else{input[1+e.button]=input[257+e.button]=1}
@@ -144,29 +178,48 @@ async function boot(){
  onpointermove=e=>{
   const i=pointers.get(e.pointerId);
   if(i)input.set([e.clientX,e.clientY],i+1);
-  else if(e.pointerType!=='touch'){input[513]+=e.movementX;input[514]+=e.movementY;input[515]=e.clientX;input[516]=e.clientY}
+  else if(e.pointerType!=='touch'&&e.pointerType!=='mouse'){input[513]+=e.movementX;input[514]+=e.movementY;input[515]=e.clientX;input[516]=e.clientY}
  };
  onpointerup=onpointercancel=e=>{
   const i=pointers.get(e.pointerId);
   if(i){input[i]=0;pointers.delete(e.pointerId)}else input[1+e.button]=0;
  };
+ // Pointer events alone only deliver the first button in a chord.
+ onmousedown=e=>{
+  if(e.sourceCapabilities?.firesTouchEvents)return;
+  input[1+e.button]=input[257+e.button]=1;
+  if(input[540]&&!document.pointerLockElement){
+   try{overlay.requestPointerLock?.()?.catch(()=>{})}catch{}
+  }
+ };
+ onmousemove=e=>{input[513]+=e.movementX;input[514]+=e.movementY;input[515]=e.clientX;input[516]=e.clientY};
+ onmouseup=e=>{input[1+e.button]=0};
  let last=performance.now();
  function frame(now){
   const ratio=Math.min(2,devicePixelRatio),h=Math.round(innerHeight*ratio),w=Math.round(innerWidth*ratio);
   if(canvas.width!==w||canvas.height!==h){canvas.width=overlay.width=w;canvas.height=overlay.height=h}
   input[517]=ratio;input[518]=matchMedia("(pointer: coarse)").matches?1:0;
   const scale=x.frame(state,keys[2],uniform[2],batches[2],mesh[2],hud[2],w,h,(now-last)/1000);
+  if(!input[540]&&document.pointerLockElement===overlay)document.exitPointerLock();
   last=now;input.fill(0,256,515);for(let i=523;i<540;i+=4)input[i]=0;
   objects[moving]=upload(objects[moving],true);
-  gl.bindBuffer(gl.UNIFORM_BUFFER,ubo);gl.bufferData(gl.UNIFORM_BUFFER,view(uniform),gl.DYNAMIC_DRAW);
-  const list=view(batches);
-  for(const pass of [1,2]){
-   gl.bindFramebuffer(gl.FRAMEBUFFER,pass===1?target:null);
-   gl.viewport(0,0,pass===1?size:w,pass===1?size:h);
+  const list=view(batches),params=view(uniform),stride=params.length/2;
+  gl.bindBuffer(gl.UNIFORM_BUFFER,ubo);
+  function draw(pass,fbo,width,height,offset){
+   gl.bufferData(gl.UNIFORM_BUFFER,params.subarray(offset,offset+stride),gl.DYNAMIC_DRAW);
+   gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);gl.viewport(0,0,width,height);
    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.useProgram(pass===1?depth:main);
    objects.forEach(({vao,count},i)=>{if(list[i]&pass){gl.bindVertexArray(vao);gl.drawArrays(gl.TRIANGLES,0,count)}});
   }
-  paint(ctx,scale);play();
+  draw(1,target,size,size,0);
+  if(list[objects.length]){
+   resizeAttachment(params[stride+30],params[stride+31]);
+   gl.activeTexture(gl.TEXTURE10);gl.bindTexture(gl.TEXTURE_2D,null);
+   draw(2,offscreen,sw,sh,stride);
+   gl.bindTexture(gl.TEXTURE_2D,scratch);
+  }
+  draw(2,null,w,h,0);
+  paint(ctx,scale);play();sync();
   requestAnimationFrame(tick);
  }
  function tick(t){try{frame(t)}catch(e){fail(e)}}

@@ -1,0 +1,115 @@
+// A double-ended timber cable car. Local coordinates follow the rails on
+// the grade. The open platforms flank a glazed, clerestory-roofed saloon.
+fn cable_car(mut b: [f32], c: Ride, near: bool) {
+    let t = basis(c.p, c.yaw)
+    let red = ink(0x731720, 4.0)
+    let green = ink(0x153e38, 4.0)
+    let wood = ink(0x8b4624, 47.0)
+    let ivory = flat(0xffe6ba)
+    let gold = ink(0xf6c06e, 4.0)
+    let dark = flat(0x1b2123)
+    let glass = ink(0x133439, 5.0)
+    part(mut b, t, 0.0, 0.355, 0.0, 1.82, 0.58, 7.69, dark)
+    part(mut b, t, 0.0, 0.697, 0.0, 2.44, 0.226, 8.17, green)
+    part(mut b, t, 0.0, 1.153, 0.0, 2.14, 0.751, 4.63, red)
+    part(mut b, t, 0.0, 2.068, 0.0, 2.086, 1.078, 4.56, glass)
+    part(mut b, t, 0.0, 2.697, 0.0, 2.43, 0.245, 8.03, red)
+    part(mut b, t, 0.0, 2.866, 0.0, 2.75, 0.099, 8.55, green)
+    part(mut b, t, 0.0, 3.03, 0.0, 1.666, 0.35, 7.72, wood)
+    part(mut b, t, 0.0, 3.252, 0.0, 1.95, 0.122, 7.95, green)
+    part(mut b, t, 0.0, 3.347, 0.0, 1.47, 0.089, 7.81, green)
+    if near {
+        let feet = local(t, -0.43, 0.828, 3.18)
+        person(mut b, feet, c.yaw, 0.0, 0.0, 20, true, true, local(t, -0.25, 1.79, 3.49), local(t, -0.65, 1.8, 3.5))
+        rod(mut b, local(t, -0.43, 0.81, 3.53), local(t, -0.43, 1.79, 3.53), 0.042, dark)
+        rod(mut b, local(t, -0.69, 1.79, 3.53), local(t, -0.22, 1.79, 3.53), 0.031, gold)
+        person(mut b, local(t, 0.86, 0.78, -3.11), c.yaw - 0.49, 0.0, 0.0, 4, true, true, local(t, 1.09, 2.15, -3.12), local(t, 0.69, 1.61, -3.32))
+    }
+    for j in 0i32..2i32 {
+        let s = j.to_f32() * 2.0 - 1.0
+        let face = 3.95 * s
+        part(mut b, t, 1.177 * s, 0.449, 0.0, 0.36, 0.099, 7.94, dark)
+        part(mut b, t, 1.277 * s, 0.494, 0.0, 0.149, 0.054, 7.95, gold)
+        part(mut b, t, 1.076 * s, 1.492, 0.0, 0.125, 0.117, 4.74, wood)
+        part(mut b, t, 1.086 * s, 0.876, 0.0, 0.04, 0.043, 4.69, gold)
+        part(mut b, t, 1.211 * s, 2.751, 0.0, 0.095, 0.056, 8.22, ivory)
+        part(mut b, t, 0.838 * s, 3.071, 0.0, 0.039, 0.18, 7.43, glass)
+        part(mut b, t, 0.0, 1.166, face, 2.28, 0.824, 0.129, ivory)
+        part(mut b, t, 0.0, 1.553, face, 2.32, 0.133, 0.182, wood)
+        part(mut b, t, 0.0, 0.329, face, 1.98, 0.173, 0.548, dark)
+        part(mut b, t, 0.0, 1.58, 2.54 * s, 1.99, 0.11, 0.426, wood)
+        for k in 0i32..4i32 {
+            let x = k.to_f32() * 0.72 - 1.08
+            part(mut b, t, x, 2.065, face, 0.107, 1.016, 0.117, wood)
+            if near {
+                part(mut b, t, x, 2.065, 4.016 * s, 0.024, 1.016, 0.02, gold)
+                part(mut b, t, x, 1.15, 4.023 * s, 0.038, 0.67, 0.025, gold)
+            }
+        }
+        for k in 0i32..8i32 {
+            let a = k.to_f32()
+            part(mut b, t, s * 1.06, 2.06, a * 0.65 - 2.275, 0.116, 1.073, 0.091, wood)
+            if near {
+                part(mut b, t, s * 0.862, 3.053, a - 3.5, 0.05, 0.26, 0.092, gold)
+                part(mut b, t, s * 1.089, 1.166, a * 0.57 - 2.0, 0.05, 0.45, 0.034, gold)
+            }
+        }
+        for k in 0i32..2i32 {
+            let a = k.to_f32() * 2.0 - 1.0
+            part(mut b, t, 1.126 * a, 1.658, 3.11 * s, 0.057, 1.87, 0.058, gold)
+            part(mut b, t, 0.95 * a, 0.592, 4.079 * s, 0.159, 0.274, 0.235, dark)
+            part(mut b, t, 1.096 * a, 1.153, face, 0.161, 0.799, 0.16, red)
+            part(mut b, t, a * 1.344, 2.952, s * 3.973, 0.074, 0.163, 0.075, ink(0xff4713, 7.0))
+            if near {
+                for k in 0i32..4i32 {
+                    part(mut b, t, a * 0.309, 1.144 + k.to_f32() * 0.096, 3.151 * s, 0.083, 0.073, 1.3, wood)
+                }
+                part(mut b, t, a * 0.598, 1.071, 3.15 * s, 0.62, 0.107, 1.31, wood)
+            }
+        }
+        let head = local(t, 0.0, 1.167, 4.037 * s)
+        oval(mut b, head, vec3(0.24, 0.24, 0.151), 12, 6, dark)
+        oval(mut b, head + t.f * (0.077 * s), vec3(0.193, 0.193, 0.113), 12, 6, gold)
+        oval(mut b, head + t.f * (0.099 * s), vec3(0.146, 0.146, 0.133), 12, 6, ink(0xfff1b4, 7.0))
+        part(mut b, t, 0.0, 2.673, 4.059 * s, 2.11, 0.361, 0.134, wood)
+        sheet(mut b, local(t, 0.0, 2.673, 4.13 * s), t.r * (-0.998 * s), t.u * -0.159, ink(0xffffff, if j == 1 {
+            26.0
+        } else {
+            27.0
+        }))
+        sheet(mut b, local(t, s * 1.103, 1.179, 0.0), t.f * (1.199 * s), t.u * -0.206, ink(0xffffff, 26.0))
+    }
+}
+
+// The same cycle drives the lenses in the fragment shader and road users.
+fn traffic_lights(mut b: [f32], p: vec3, s: f32) {
+    let iron = flat(0x222831)
+    let trim = flat(0xcda43d)
+    block(mut b, p + rise(2.39), 0.157, 4.78, 0.157, iron)
+    block(mut b, p + rise(0.54), 0.29, 0.94, 0.29, iron)
+    for i in 0i32..2i32 {
+        let side = if i == 0 {
+            dx(s)
+        } else {
+            dz(-s)
+        }
+        let face = if i == 0 {
+            dz(s)
+        } else {
+            dx(s)
+        }
+        let center = p + rise(3.93) + side * 0.425
+        solid(mut b, center, side * 0.274, face * 0.139, rise(0.673), trim)
+        solid(mut b, center + face * 0.162, side * 0.231, face * 0.062, rise(0.633), iron)
+        for k in 0i32..3i32 {
+            let pos = center + face * 0.227 + rise((1 - k).to_f32() * 0.389)
+            let lamp = ink(match k {
+                0 => 0xff2714,
+                1 => 0xffbc18,
+                _ => 0x23ffab,
+            }, 70.0 + (k + 3 * i).to_f32())
+            sheet(mut b, pos, side * 0.174, rise(0.174), lamp)
+            sheet(mut b, pos + rise(0.188) + face * 0.13, side * 0.209, face * 0.129 - rise(0.012), iron)
+        }
+    }
+}

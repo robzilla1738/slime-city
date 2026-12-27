@@ -1,0 +1,162 @@
+// Financial District. Street, parapet and rooftop heights share the same
+// reference plane as the playable waterfront, including the southern hills.
+fn highrise(mut b: [f32], p: vec3, w: f32, d: f32, h: f32, id: i32) {
+    let top = p + rise(h)
+    let face = ink(match id % 4 {
+        0 => 0xffeed2,
+        1 => 0xe5f7ff,
+        2 => 0xc4c7d2,
+        _ => 0xf9f7ea,
+    }, 64.0 + (id % 3).to_f32())
+    block(mut b, p + rise(h * 0.5 - 0.25), w, h + 0.5, d, face)
+    if id % 3 == 1 && h > 27.0 {
+        let size = if h > 74.0 {
+            6.0
+        } else {
+            2.4
+        }
+        block(mut b, top + rise(size * 0.5), w * 0.89, size, d * 0.88, ink(0xe5e8d2, 67.0))
+    }
+    let ledge = flat(0xc8c0a9)
+    if h > 67.0 {
+        block(mut b, top + rise(1.77), w * 0.44, 3.42, d * 0.39, ink(0x909188, 67.0))
+        for j in 0i32..2i32 {
+            let side = j.to_f32() - 0.5
+            block(mut b, top + dx(side * w), 0.46, 1.0, d, ledge)
+            block(mut b, top + dz(side * d), w, 1.0, 0.46, ledge)
+        }
+        if id % 3 == 1 {
+            rod(mut b, top, top + rise(12.7), 0.22, ledge)
+        }
+    }
+}
+
+fn glass_tower(mut b: [f32], p: vec3) {
+    for i in 0i32..24i32 {
+        let f = north(i.to_f32() * TAU / 24.0)
+        let next = north((i + 1).to_f32() * TAU / 24.0)
+        let mut prev = p + f * 24.3
+        let mut prev_r = p + next * 24.3
+        for j in 1i32..13i32 {
+            let h = j.to_f32() / 12.0
+            let size = 24.3 - 7.6 * h * h - 2.68 * h * h * h
+            let a = p + f * size + rise(h * 244.0)
+            let d = p + next * size + rise(h * 244.0)
+            let shade = ink(if j >= 11 {
+                0xedffff
+            } else {
+                0xb9e5ff
+            }, 68.0)
+            let u = i.to_f32() / 5.0
+            let v = (1.0 - h) * 8.4
+            vertex(mut b, prev, f, shade, u, v + 0.7)
+            vertex(mut b, prev_r, next, shade, u + 0.2, v + 0.7)
+            vertex(mut b, d, next, shade, u + 0.2, v)
+            vertex(mut b, d, next, shade, u + 0.2, v)
+            vertex(mut b, a, f, shade, u, v)
+            vertex(mut b, prev, f, shade, u, v + 0.7)
+            if j >= 10 {
+                rod(mut b, prev, a, 0.241, flat(0xbcd8e0))
+            }
+            if j == 12 {
+                quad(mut b, a, d, p + rise(244.0), p + rise(244.0), flat(0xc0c4c3))
+            }
+            prev = a
+            prev_r = d
+        }
+    }
+}
+
+fn bay_crossing(mut b: [f32]) {
+    let gray = flat(0x74878c)
+    let cable = flat(0x4c5c69)
+    let t = Basis { o: vec3(250.0, 0.0, 135.0), r: unit(vec3(0.52, 0.0, -1.0)), f: unit(vec3(1.0, 0.0, 0.52)), u: rise(1.0) }
+    part(mut b, t, 0.0, 19.0, 475.0, 14.4, 4.12, 950.0, gray)
+    for i in 0i32..4i32 {
+        let span = 115.0 + i.to_f32() * 228.0
+        part(mut b, t, 0.0, 4.0, span, 19.0, 14.0, 11.0, gray)
+        for j in 0i32..2i32 {
+            let side = 14.4 * (j.to_f32() - 0.5)
+            part(mut b, t, side, 44.0, span, 2.15, 80.0, 3.22, gray)
+            if i < 3 {
+                let mut prev = local(t, side, 84.0, span)
+                for k in 1i32..25i32 {
+                    let lane = span + k.to_f32() * 9.5
+                    let a = k.to_f32() / 12.0 - 1.0
+                    let q = local(t, side, 24.0 + 60.0 * a * a, lane)
+                    rod(mut b, prev, q, 0.48, cable)
+                    rod(mut b, q, local(t, side, 20.0, lane), 0.149, cable)
+                    prev = q
+                }
+            }
+            for k in 0i32..4i32 {
+                let y = 31.0 + k.to_f32() * 12.96
+                rod(mut b, local(t, side, y, span), local(t, -side, y + 12.78, span), 0.43, gray)
+            }
+        }
+    }
+}
+
+fn downtown_blocks(mut b: [f32]) {
+    // Fill the two non-playable edges without intersecting the street grid.
+    block(mut b, vec3(383.0, -2.1, -100.0), 258.0, 4.2, 558.0, flat(0x454649))
+    block(mut b, vec3(-44.0, 21.0, -310.0), 624.0, 54.0, 225.0, flat(0x585453))
+    for i in 0i32..105i32 {
+        let x = 275.0 + (i % 7).to_f32() * 35.0
+        let z = 160.0 - (i / 7).to_f32() * 36.0
+        let p = vec3(x, 0.0, z)
+        let center = distance(p, vec3(338.0, 0.0, 8.0))
+        let h = 22.0 + rand(i + 172) * 64.0 + max(0.0, 1.0 - center / 190.0) * rand(i + 92) * 103.0
+        if distance(p, vec3(285.0, 0.0, 28.0)) > 39.0 && distance(p, vec3(345.0, 0.0, 88.0)) > 39.0 {
+            highrise(mut b, p, 20.0 + rand(i) * 9.0, 19.0 + rand(i + 31) * 11.0, h, i)
+        }
+    }
+    for i in 0i32..114i32 {
+        let p = vec3((i % 19 - 10).to_f32() * 32.0, 47.0, -221.0 - (i / 19).to_f32() * 33.0)
+        highrise(mut b, p, 21.0 + rand(88 + i) * 6.0, 22.0 + rand(511 + i) * 6.0, 17.0 + rand(i + 949) * 81.0, i + 424)
+    }
+    glass_tower(mut b, vec3(345.0, 0.0, 88.0))
+    bay_crossing(mut b)
+    for k in 0i32..2i32 {
+        let s = k.to_f32() * 2.0 - 1.0
+        let anchor = vec3(-15.0 + s * 415.0, 4.0, 450.0)
+        for j in 0i32..5i32 {
+            let q = anchor + dx(s * j.to_f32() * 93.0) + dz(j.to_f32() * 86.0)
+            let radius = 118.0 + j.to_f32() * 47.0
+            let height = 53.0 + j.to_f32() * 8.0
+            oval(mut b, q - rise(19.0), vec3(radius, height, radius * 0.583), 17, 6, ink(0x545942, 80.0))
+        }
+        for j in 0i32..9i32 {
+            let a = vec3(-15.0 + s * (316.0 + j.to_f32() * 18.0), 10.5, 450.0)
+            block(mut b, a, 2.7, 29.0, 16.6, flat(0x6a5140))
+        }
+    }
+    // Small clusters of low-rise buildings along the far shoreline.
+    for i in 0i32..142i32 {
+        let side = if i % 2 == 0 {
+            -1.0
+        } else {
+            1.0
+        }
+        let x = -15.0 + side * (351.0 + rand(i + 930) * 424.0)
+        let z = 355.0 + rand(i + 954) * 64.0
+        let h = 5.1 + rand(i + 444) * 19.0
+        block(mut b, vec3(x, h * 0.5 - 1.0, z), 11.0, h + 2.0, 12.0, ink(0xf6efe2, 65.0 + (i % 2).to_f32()))
+    }
+    for i in 0i32..70i32 {
+        let a = i.to_f32() * TAU / 70.0
+        let d = 1260.0 + rand(i + 999) * 243.0
+        let p = north(a) * d - rise(47.0)
+        oval(mut b, p, vec3(297.0, 111.0 + rand(i + 25) * 142.0, 267.0), 12, 4, ink(0x545e53, 80.0))
+    }
+}
+
+fn panorama(g: Game, aspect: f32, w: f32, d: f32) -> Exposure {
+    let center = vec3(246.0, 85.0, 31.0)
+    let heading = north(g.city.azimuth)
+    let r = east(g.city.azimuth)
+    let eye = center - heading * 260.0 + rise(g.city.altitude - 75.0)
+    let f = unit(center - eye)
+    let zoom = 1.72
+    Exposure { eye: vec4(eye, g.time), right: vec4(r, zoom / aspect), up: vec4(cross(f, r), zoom), front: vec4(f, 0.0), light: vec4(unit(vec3(0.49, 0.52, 0.78)), 0.0), anchor: vec4(center, 265.0), ride: vec4(0.0, 500.0, 1.0, 0.0), effects: vec4(0.0, 0.0, w, d), flare: vec4(0.0, 0.0, 0.0, 0.0) }
+}

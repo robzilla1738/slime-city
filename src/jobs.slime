@@ -8,12 +8,15 @@ fn waypoint(job: i32) -> vec3 {
         4 => street(120.0, 180.0),
         5 => street(120.0, -120.0),
         6 => street(0.0, -120.0),
+        8 => street(122.0, 30.0),
         _ => street(0.0, 60.0),
     }
 }
 
 fn job_title(j: i32) -> str {
-    if j < 2 {
+    if j == 8 {
+        "SUNSET AUTO"
+    } else if j < 2 {
         "BAY DELIVERY"
     } else {
         "COASTAL SPRINT"
@@ -25,6 +28,7 @@ fn objective(j: i32) -> str {
         0 => "Pick up the package at Pier 39",
         1 => "Deliver to June's Mart",
         2 => "Drive through the start gate",
+        8 => "Sell the car at Sunset Auto",
         _ => "Race to the next gate",
     }
 }
@@ -53,7 +57,7 @@ fn jobs(mut g: Game, dt: f32) {
             notice(mut g, 9)
         }
     }
-    if g.job >= 2 && g.car >= 0 && distance(g.p, waypoint(g.job)) < 7.7 {
+    if g.job >= 2 && g.car >= 0 && !tram(g.car) && distance(g.p, waypoint(g.job)) < 7.7 {
         if g.job == 2 {
             g.clock = 72.0
         }
@@ -73,16 +77,61 @@ fn counter(g: Game) -> bool {
 }
 
 fn leave(mut g: Game) {
-    g.p = street(shop_x(g.inside) - 4.12, shop_z(g.inside))
+    let local_store = g.inside >= 4
+    g.p = if local_store {
+        g.outside
+    } else {
+        street(shop_x(g.inside) - 4.12, shop_z(g.inside))
+    }
+    g.kit.pitch = 0.0
     g.inside = -1
-    g.yaw = -PI * 0.5
+    g.yaw = if local_store && lane(g.p.x) < 0.0 {
+        PI * 0.5
+    } else {
+        -PI * 0.5
+    }
     g.follow = g.yaw
     g.linger = 0.0
 }
 
+fn buy_arms(mut g: Game, ammo: bool) {
+    let item = if ammo {
+        5
+    } else {
+        g.owned
+    }
+    let cost = match item {
+        1 => 400,
+        2 => 650,
+        3 => 950,
+        4 => 575,
+        _ => 95,
+    }
+    if g.money < cost {
+        notice(mut g, 5)
+        return
+    }
+    g.money -= cost
+    if item < 5 {
+        g.weapon = item
+        g.owned += 1
+    }
+    let stock = [72, 35, 120, 40, 120]
+    for i in 0i32..5i32 {
+        if i < g.owned {
+            g.rounds[i] = mag(i)
+            g.reserve[i] = stock[i]
+        }
+    }
+    g.reload = 0.0
+    reward(mut g, 6, 0)
+}
+
 fn transact(mut g: Game) {
     let store = g.inside
-    if store == 0 && g.job == 0 {
+    if store >= 4 {
+        local_purchase(mut g)
+    } else if store == 0 && g.job == 0 {
         g.job = 1
         g.clock = 105.0
         g.ding = 0.38
@@ -94,25 +143,7 @@ fn transact(mut g: Game) {
         g.clock = 0.0
         reward(mut g, 4, 850)
     } else if store == 1 {
-        let cost = if g.owned == 1 {
-            400
-        } else if g.owned == 2 {
-            650
-        } else {
-            95
-        }
-        if g.money < cost {
-            notice(mut g, 5)
-            return
-        }
-        g.money -= cost
-        if g.owned < 3 {
-            g.weapon = g.owned
-            g.owned += 1
-        }
-        g.rounds = [12, 7, 30]
-        g.reserve = [72, 35, 120]
-        reward(mut g, 6, 0)
+        buy_arms(mut g, false)
     } else if store == 2 {
         if g.money < 180 {
             notice(mut g, 5)
@@ -153,11 +184,26 @@ fn transact(mut g: Game) {
 
 fn interact(mut g: Game, k: [f32]) {
     if g.inside < 0 {
-        if tap(k, 70) {
+        if tram(g.car) {
+            if tap(k, 70) || tap(k, 69) {
+                ride_transit(mut g, 0)
+            }
+            return
+        }
+        if tap(k, 70) && g.car >= 0 {
             enter_ride(mut g)
             return
         }
         if !tap(k, 69) {
+            return
+        }
+        if g.car > 0 && g.city.taken[g.car] && distance(g.p, waypoint(8)) < 6.0 {
+            sell_car(mut g)
+            return
+        }
+        let car = nearby_tram(g)
+        if g.car < 0 && car >= 0 {
+            ride_transit(mut g, car)
             return
         }
         let id = doorway(g.p)
@@ -165,6 +211,8 @@ fn interact(mut g: Game, k: [f32]) {
             notice(mut g, 11)
             return
         }
+        reset_action(mut g)
+        g.kit.pitch = 0.0
         g.inside = id
         g.outside = g.p
         g.p = vec3(0.0, 0.0, -2.6)
@@ -175,15 +223,18 @@ fn interact(mut g: Game, k: [f32]) {
         g.ding = 0.23
     } else if tap(k, 70) || tap(k, 69) && g.p.z < -1.7 {
         leave(mut g)
+    } else if g.inside == 1 && counter(g) && tap(k, 82) {
+        buy_arms(mut g, true)
     } else if counter(g) && tap(k, 69) {
         transact(mut g)
     } else if counter(g) && tap(k, 71) {
-        if g.loot > 0.0 {
+        if closed_register(g) {
             notice(mut g, 12)
             return
         }
-        g.loot = 55.0
-        g.heat = 32.0
+        let index = till(g)
+        g.city.registers[index] = g.time + 55.0
+        g.heat = min(40.0, g.heat + 32.0)
         g.bang = 0.19
         leave(mut g)
         reward(mut g, 13, 460)
@@ -194,7 +245,9 @@ fn mag(w: i32) -> i32 {
     match w {
         0 => 12,
         1 => 7,
-        _ => 30,
+        2 => 30,
+        3 => 8,
+        _ => 32,
     }
 }
 
@@ -202,19 +255,27 @@ fn gun(w: i32) -> str {
     match w {
         0 => "9MM PISTOL",
         1 => "PUMP SHOTGUN",
-        _ => "CARBINE",
+        2 => "CARBINE",
+        3 => "SCOPED RIFLE",
+        _ => "COMPACT SMG",
+    }
+}
+
+fn reload_time(w: i32) -> f32 {
+    match w {
+        0 => 1.09,
+        1 => 0.52,
+        2 => 1.43,
+        3 => 1.94,
+        _ => 1.27,
     }
 }
 
 fn load_gun(mut g: Game) {
     let i = g.weapon
     if g.reserve[i] > 0 && g.rounds[i] < mag(i) && g.reload <= 0.0 {
-        g.reload = if i == 1 {
-            1.64
-        } else {
-            1.09
-        }
-        g.thud = 0.065
+        g.reload = reload_time(i)
+        g.kit.rack = 0.09
     }
 }
 
@@ -229,6 +290,120 @@ fn sight_clear(a: vec3, b: vec3) -> bool {
     true
 }
 
+// Intersect a view ray with three slab pairs in the target's local frame.
+// A vehicle in front of an actor or a wall behind a hill occludes the shot.
+fn slab(v: f32, u: f32, h: f32) -> vec2 {
+    if abs(u) < 0.00001 {
+        if abs(v) <= h {
+            return vec2(-999.0, 999.0)
+        }
+        return vec2(999.0, -999.0)
+    }
+    let a = (v - h) / u
+    let b = (v + h) / u
+    vec2(min(a, b), max(a, b))
+}
+
+fn strike(e: Exposure, p: vec3, yaw: f32, size: vec3, spread: f32) -> f32 {
+    let f = north(yaw)
+    let r = east(yaw)
+    let delta = p - e.eye.xyz
+    let dir = e.front.xyz
+    let along = delta.dot(dir)
+    if along < 0.0 {
+        return 999.0
+    }
+    let s = spread * along
+    let a = slab(delta.dot(r), dir.dot(r), size.x + s)
+    let b = slab(delta.y, dir.y, size.y + s)
+    let c = slab(delta.dot(f), dir.dot(f), size.z + s)
+    let first = max(a.x, max(b.x, c.x))
+    if first > 0.0 && first <= min(a.y, min(b.y, c.y)) {
+        return first
+    }
+    999.0
+}
+
+fn street_hit(mut g: Game, e: Exposure) {
+    let w = g.weapon
+    let limit = if w == 1 {
+        31.0
+    } else if w == 3 {
+        158.0
+    } else if w == 4 {
+        49.0
+    } else {
+        90.0
+    }
+    let mut range = limit
+    let mut target = -1
+    let mut t = 0.25
+    while t < limit {
+        let p = e.eye.xyz + e.front.xyz * t
+        let height = p.y - grade(p.z)
+        if height < 0.02 || height < 12.0 && !free(p.x, p.z, 0.0) {
+            range = t
+            break
+        }
+        t += 0.23
+    }
+    let spread = if w == 1 {
+        0.058
+    } else {
+        0.0
+    }
+    for i in 0i32..LOCALS {
+        let actor = g.people[i]
+        if actor.down <= 0.0 {
+            let d = strike(e, actor.p + rise(0.917), actor.yaw, vec3(0.286, 0.927, 0.21), spread)
+            if d < range {
+                target = i
+                range = d
+            }
+        }
+    }
+    for i in 0i32..30i32 {
+        let c = g.cars[i]
+        let hull = if tram(i) {
+            vec3(1.23, 1.61, 4.04)
+        } else {
+            vec3(0.978, 0.682, 2.23)
+        }
+        let d = strike(e, c.p + rise(hull.y), c.yaw, hull, spread)
+        if d < range {
+            target = LOCALS + i
+            range = d
+        }
+    }
+    g.beam = e.eye.xyz + e.front.xyz * range
+    g.kit.impact = range < limit
+    if target < 0 || target >= LOCALS && target < LOCALS + 27 {
+        return
+    }
+    let damage = match w {
+        0 => 48.0,
+        1 => 135.0 - 2.6 * range,
+        2 => 39.0,
+        3 => 116.0,
+        _ => 26.0,
+    }
+    g.hit = 0.2
+    g.heat = min(40.0, g.heat + 3.5)
+    if target < LOCALS {
+        g.people[target].hp -= damage
+        if g.people[target].hp <= 0.0 {
+            g.people[target].down = 27.0
+        }
+    } else {
+        let idx = target - LOCALS
+        g.cars[idx].hull -= damage
+        if g.cars[idx].hull <= 0.0 {
+            g.cars[idx].stop = 13.0
+            g.thud = 0.55
+        }
+    }
+}
+
 fn shoot(mut g: Game) {
     let w = g.weapon
     if g.fire > 0.0 || g.reload > 0.0 {
@@ -241,99 +416,107 @@ fn shoot(mut g: Game) {
         }
         return
     }
-    g.rounds[w] -= 1
-    g.bang = if w == 1 {
-        0.39
+    let e = camera(g, 1.78, 1280.0, 720.0)
+    if g.kit.trial > 0 {
+        plate_hit(mut g, e)
     } else {
-        0.221
+        g.heat = min(40.0, max(8.0, g.heat + 0.9))
+        street_hit(mut g, e)
     }
-    g.flash = 0.076
+    g.rounds[w] -= 1
+    g.kit.report = w
+    g.bang = report_duration(w)
+    g.kit.echo = 0.67
+    g.flash = 0.056
     g.fire = match w {
         0 => 0.249,
         1 => 0.77,
-        _ => 0.099,
+        2 => 0.099,
+        3 => 0.93,
+        _ => 0.071,
     }
     g.shake = if w == 1 {
-        0.17
+        0.125
     } else {
-        0.063
+        0.055
     }
-    g.heat = min(40.0, max(8.0, g.heat + 0.9))
-    let aim = north(g.yaw)
-    let side = east(g.yaw)
-    let mut range = if w == 1 {
-        24.0
+    g.kit.age = 0.0
+    let impulse = match w {
+        0 => 0.56,
+        1 => 1.0,
+        2 => 0.273,
+        3 => 1.07,
+        _ => 0.245,
+    }
+    g.kit.kick = min(1.21, g.kit.kick + impulse * (1.0 - g.kit.zoom * 0.46))
+}
+
+fn use_weapon(mut g: Game, k: [f32], dt: f32) {
+    let owned = if g.kit.trial > 0 {
+        5
     } else {
-        76.0
+        g.owned
     }
-    let mut target = -1
-    for i in 0i32..51i32 {
-        let pos = if i < 48 {
-            g.people[i].p
-        } else {
-            g.cars[i - 21].p
-        }
-        let live = if i < 48 {
-            g.people[i].down <= 0.0
-        } else {
-            g.cars[i - 21].hull > 0.0
-        }
-        let rel = pos - g.p
-        let along = rel.dot(aim)
-        let radius = if i < 48 {
-            0.68
-        } else {
-            1.63
-        }
-        let arc = if w == 1 {
-            0.17
-        } else {
-            0.049
-        }
-        if live && along > 0.0 && along < range && abs(rel.dot(side)) < radius + arc * along && sight_clear(g.p, pos) {
-            range = along
-            target = i
+    let mut chosen = g.weapon
+    for i in 0i32..5i32 {
+        if i < owned && tap(k, 49 + i) {
+            chosen = i
         }
     }
-    g.beam = street(g.p.x + aim.x * range, g.p.z + aim.z * range) + rise(1.36)
-    if target >= 0 {
-        let damage = match w {
-            0 => 48.0,
-            1 => 135.0,
-            _ => 39.0,
-        }
-        g.hit = 0.2
-        g.heat = min(40.0, g.heat + 3.5)
-        if target < 48 {
-            g.people[target].hp -= damage
-            g.beam = g.people[target].p + rise(1.23)
-            if g.people[target].hp <= 0.0 {
-                g.people[target].down = 27.0
+    if tap(k, 81) {
+        chosen = (g.weapon + 1) % owned
+    }
+    if chosen != g.weapon {
+        reset_action(mut g)
+        g.weapon = chosen
+        g.reload = 0.0
+        g.kit.rack = 0.075
+    }
+    let firing = held(k, 1) || tap(k, 1) || held(k, 32) || tap(k, 32)
+    if firing && g.weapon == 1 && g.rounds[1] > 0 && g.fire <= 0.0 {
+        g.reload = 0.0
+    }
+    if tap(k, 82) {
+        load_gun(mut g)
+    }
+    if g.reload > 0.0 {
+        g.reload = decay(g.reload, dt)
+        if g.reload <= 0.0 {
+            let i = g.weapon
+            let amount = if i == 1 {
+                1
+            } else {
+                min(mag(i) - g.rounds[i], g.reserve[i])
             }
-        } else {
-            let idx = target - 21
-            g.cars[idx].hull -= damage
-            g.beam = g.cars[idx].p + rise(0.86)
-            if g.cars[idx].hull <= 0.0 {
-                g.cars[idx].stop = 13.0
-                g.thud = 0.55
+            g.rounds[i] += amount
+            g.reserve[i] -= amount
+            g.kit.rack = 0.137
+            if i == 1 && g.rounds[i] < mag(i) && g.reserve[i] > 0 && !firing {
+                g.reload = reload_time(i)
             }
         }
+    }
+    if firing {
+        shoot(mut g)
     }
 }
 
 fn foot(mut g: Game, k: [f32], dt: f32) {
     let horizontal = max(k[68], 0.0) - k[65]
-    let forward = max(k[87], k[38]) - max(k[83], k[40])
-    let turn = max(k[39], k[88]) - max(k[37], k[90])
-    g.yaw = angle(g.yaw + turn * dt * 2.56 + if held(k, 3) || held(k, 1) {
-        k[513] * 0.005
+    if tap(k, 67) {
+        g.kit.first = !g.kit.first
+    }
+    aim_input(mut g, k, dt)
+    let forward = if first_view(g) {
+        k[87] - k[83]
     } else {
-        0.0
-    })
+        max(k[87], k[38]) - max(k[83], k[40])
+    }
     g.follow = g.yaw
     let walk = north(g.yaw) * forward + east(g.yaw) * horizontal
-    let speed = if held(k, 16) {
+    let speed = if g.kit.zoom > 0.1 {
+        2.68
+    } else if held(k, 16) {
         8.9
     } else {
         4.92
@@ -348,41 +531,28 @@ fn foot(mut g: Game, k: [f32], dt: f32) {
         for i in 0i32..27i32 {
             let c = g.cars[i]
             let rel = q - c.p
-            if abs(rel.dot(north(c.yaw))) < 2.38 && abs(rel.dot(east(c.yaw))) < 1.24 && distance(g.p, c.p) > distance(q, c.p) {
+            if abs(rel.dot(north(c.yaw))) < if tram(i) {
+                4.41
+            } else {
+                2.38
+            } && abs(rel.dot(east(c.yaw))) < if tram(i) {
+                1.55
+            } else {
+                1.24
+            } && distance(g.p, c.p) > distance(q, c.p) {
                 stop = true
             }
         }
         if !stop {
             g.p = q
         }
-        for i in 0i32..3i32 {
-            if i < g.owned && tap(k, 49 + i) {
-                g.weapon = i
-                g.reload = 0.0
-            }
-        }
-        if tap(k, 81) {
-            g.weapon = (g.weapon + 1) % g.owned
-            g.reload = 0.0
-        }
-        if tap(k, 82) {
-            load_gun(mut g)
-        }
-        if g.reload > 0.0 {
-            g.reload = decay(g.reload, dt)
-            if g.reload <= 0.0 {
-                let i = g.weapon
-                let amount = min(mag(i) - g.rounds[i], g.reserve[i])
-                g.rounds[i] += amount
-                g.reserve[i] -= amount
-                g.thud = 0.047
-            }
-        }
-        if held(k, 1) || tap(k, 1) || held(k, 32) || tap(k, 32) {
-            shoot(mut g)
-        }
+        use_weapon(mut g, k, dt)
     }
+    let last = g.stride
     g.stride += delta.len() * 2.77
+    if (g.stride / PI).floor() != (last / PI).floor() {
+        g.kit.step = 0.104
+    }
     g.bob += (clamp(walk.len(), 0.0, 1.0) - g.bob) * min(1.0, dt * 19.0)
 }
 

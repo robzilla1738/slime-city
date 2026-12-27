@@ -1,0 +1,296 @@
+// Camera, workbench, and timed pier challenge. A loan set keeps the player's
+// inventory separate from the range. Street time stops while either is open.
+struct Kit {
+    first: bool,
+    zoom: f32,
+    pitch: f32,
+    kick: f32,
+    age: f32,
+    impact: bool,
+    inspect: bool,
+    item: i32,
+    spin: f32,
+    bank: f32,
+    demo: f32,
+    trial: i32,
+    heading: f32,
+    elevation: f32,
+    seconds: f32,
+    score: i32,
+    best: i32,
+    combo: i32,
+    shots: i32,
+    pops: i32,
+    center: bool,
+    points: i32,
+    cooldown: [f32; 5],
+    weapon: i32,
+    saved: [i32; 5],
+    spare: [i32; 5],
+    reload: f32,
+    weather: i32,
+    tail: f32,
+    rack: f32,
+    noise: f32,
+    report: i32,
+    step: f32,
+    echo: f32,
+}
+
+fn kit() -> Kit {
+    Kit { first: false, zoom: 0.0, pitch: 0.0, kick: 0.0, age: 2.0, impact: false, inspect: false, item: 0, spin: 0.0, bank: 0.0, demo: 0.0, trial: 0, heading: 0.0, elevation: 0.0, seconds: 45.0, score: 0, best: 0, combo: 0, shots: 0, pops: 0, center: false, points: 0, cooldown: [0.0; 5], weapon: 0, saved: [0; 5], spare: [0; 5], reload: 0.0, weather: 1, tail: 0.0, rack: 0.0, noise: 0.0, report: 0, step: 0.0, echo: 0.0 }
+}
+
+fn model_name(w: i32) -> str {
+    match w {
+        0 => "KESTREL 9",
+        1 => "BISON 12",
+        2 => "FALCON R",
+        3 => "OVERLOOK",
+        _ => "SWIFT K",
+    }
+}
+
+fn reset_action(mut g: Game) {
+    g.fire = 0.0
+    g.flash = 0.0
+    g.shake = 0.0
+    g.hit = 0.0
+    g.kit.age = 2.0
+    g.bang = 0.0
+    g.kit.echo = 0.0
+    g.kit.step = 0.0
+    g.kit.zoom = 0.0
+    g.kit.kick = 0.0
+    g.kit.impact = false
+}
+
+fn open_range(mut g: Game) {
+    if g.kit.trial == 0 {
+        g.kit.weapon = g.weapon
+        g.kit.saved = g.rounds
+        g.kit.spare = g.reserve
+        g.kit.reload = g.reload
+    }
+    reset_action(mut g)
+    g.reload = 0.0
+    g.weapon = 0
+    g.rounds = [12, 7, 30, 8, 32]
+    g.reserve = [480, 210, 600, 96, 640]
+    g.kit.trial = 1
+    g.kit.heading = 0.0
+    g.kit.elevation = 0.0
+    g.kit.seconds = 45.0
+    g.kit.score = 0
+    g.kit.combo = 0
+    g.kit.shots = 0
+    g.kit.pops = 0
+    g.kit.cooldown = [0.0; 5]
+}
+
+fn close_range(mut g: Game) {
+    reset_action(mut g)
+    g.kit.trial = 0
+    g.weapon = g.kit.weapon
+    g.rounds = g.kit.saved
+    g.reserve = g.kit.spare
+    g.reload = g.kit.reload
+}
+
+fn first_view(g: Game) -> bool {
+    g.kit.trial > 0 || g.car < 0 && (g.kit.first || g.kit.zoom > 0.01)
+}
+
+fn aim_input(mut g: Game, k: [f32], dt: f32) {
+    let range = g.kit.trial > 0
+    let target = if held(k, 3) && (range || g.inside < 0) {
+        1.0
+    } else {
+        0.0
+    }
+    g.kit.zoom += (target - g.kit.zoom) * min(1.0, dt * 17.0)
+    let sens = 1.0 - if g.weapon == 3 {
+        0.812
+    } else {
+        0.61
+    } * g.kit.zoom
+    let turn = max(k[39], k[88]) - max(k[37], k[90])
+    let keyboard = if range {
+        0.64
+    } else if first_view(g) {
+        1.62
+    } else {
+        2.56
+    }
+    let track = first_view(g) || held(k, 1) || held(k, 3)
+    let dx = if track {
+        k[513] * 0.0032
+    } else {
+        0.0
+    }
+    let dy = if track {
+        k[514] * 0.0032
+    } else {
+        0.0
+    }
+    let tilt = if range || first_view(g) {
+        k[38] - k[40]
+    } else {
+        0.0
+    }
+    let horizontal = (turn * dt * keyboard + dx) * sens
+    let alternate = if range {
+        k[87] - k[83]
+    } else {
+        0.0
+    }
+    let vertical = ((tilt + alternate + k[33] - k[34]) * dt * 0.58 - dy) * sens
+    if range {
+        g.kit.heading = clamp(g.kit.heading + horizontal + dt * 0.64 * (k[68] - k[65]) * sens, -0.69, 0.69)
+        g.kit.elevation = clamp(g.kit.elevation + vertical, -0.31, 0.51)
+    } else {
+        g.yaw = angle(g.yaw + horizontal)
+        g.kit.pitch = clamp(g.kit.pitch + vertical, -0.99, 1.06)
+    }
+}
+
+fn lane_center(i: i32, seconds: f32) -> vec3 {
+    let t = 45.0 - seconds
+    let s = if i % 2 == 0 {
+        1.0
+    } else {
+        -1.0
+    }
+    if i == 0 {
+        return vec3(1.89 * wave(t * 1.07), 1.85, 216.0)
+    }
+    if i < 3 {
+        return vec3(s * (5.48 + 1.71 * wave(t * 1.3 + s)), 2.07 + 0.71 * wave(t + i.to_f32()), 218.0)
+    }
+    vec3(s * (4.04 + 2.37 * wave(t * 0.95 + s)), 4.9 + wave(t * 1.64 + s), 228.0)
+}
+
+fn plate_radius(i: i32) -> f32 {
+    if i < 3 {
+        0.82
+    } else {
+        1.03
+    }
+}
+
+// Use the same target plane and center for the drawing and hit test.
+fn plate_hit(mut g: Game, e: Exposure) {
+    g.kit.shots += 1
+    let mut target = -1
+    let mut error = 2.0
+    let mut distance = 88.0
+    for i in 0i32..5i32 {
+        if g.kit.cooldown[i] <= 0.0 {
+            let p = lane_center(i, g.kit.seconds)
+            let t = (p.z - e.eye.z) / e.front.z
+            let d = (p - e.eye.xyz - e.front.xyz * t).len() / plate_radius(i)
+            let edge = if g.weapon == 1 {
+                1.41
+            } else {
+                1.0
+            }
+            if d <= edge && t < distance {
+                target = i
+                distance = t
+                error = d
+            }
+        }
+    }
+    g.beam = e.eye.xyz + e.front.xyz * distance
+    g.kit.impact = target >= 0
+    if target >= 0 {
+        g.kit.cooldown[target] = 1.45
+        g.kit.pops += 1
+        g.kit.combo += 1
+        g.kit.center = error <= 0.34
+        let points = if g.kit.center {
+            200
+        } else {
+            100
+        }
+        g.kit.points = points + min(10, g.kit.combo - 1) * 15
+        g.kit.score += g.kit.points
+        g.hit = 0.32
+        g.ding = 0.31
+    } else {
+        g.kit.combo = 0
+        g.hit = 0.0
+    }
+}
+
+fn action_tick(mut g: Game, dt: f32) {
+    g.fire = decay(g.fire, dt)
+    g.shake = decay(g.shake, dt)
+    g.hit = decay(g.hit, dt)
+    g.flash = decay(g.flash, dt)
+    g.kit.kick *= max(0.0, 1.0 - dt * 8.6)
+    if g.weapon == 1 && g.kit.age < 0.28 && g.kit.age + dt >= 0.28 {
+        g.kit.rack = 0.143
+    }
+    g.kit.age = min(2.0, g.kit.age + dt)
+}
+
+fn range_tick(mut g: Game, k: [f32], dt: f32) {
+    if g.kit.trial == 2 {
+        if tap(k, 13) {
+            open_range(mut g)
+        }
+        return
+    }
+    action_tick(mut g, dt)
+    if g.kit.shots > 0 {
+        g.kit.seconds = decay(g.kit.seconds, dt)
+        for i in 0i32..5i32 {
+            g.kit.cooldown[i] = decay(g.kit.cooldown[i], dt)
+        }
+        if g.kit.seconds <= 0.0 {
+            g.kit.trial = 2
+            g.kit.best = max(g.kit.best, g.kit.score)
+            g.money += g.kit.score / 10
+            g.ding = 0.56
+            reset_action(mut g)
+            return
+        }
+    }
+    aim_input(mut g, k, dt)
+    use_weapon(mut g, k, dt)
+}
+
+fn inspect_tick(mut g: Game, k: [f32], dt: f32) {
+    if tap(k, 73) || tap(k, 27) {
+        g.kit.inspect = false
+        return
+    }
+    for i in 0i32..5i32 {
+        if tap(k, 49 + i) {
+            g.kit.item = i
+            g.kit.demo = 0.0
+        }
+    }
+    if tap(k, 81) {
+        g.kit.item = (g.kit.item + 1) % 5
+    }
+    if tap(k, 32) || tap(k, 82) {
+        g.kit.demo = 1.0
+        g.kit.rack = 0.108
+    }
+    g.kit.demo = decay(g.kit.demo, dt)
+    let dragging = held(k, 1) || held(k, 3)
+    let x = if dragging {
+        k[513] * 0.008
+    } else {
+        0.0
+    }
+    let y = if dragging {
+        k[514] * 0.008
+    } else {
+        0.0
+    }
+    g.kit.spin = angle(g.kit.spin + dt * 1.65 * (k[39] - k[37]) + x)
+    g.kit.bank = angle(g.kit.bank + dt * 1.65 * (k[38] - k[40]) + y)
+}

@@ -1,0 +1,74 @@
+// Wheel contact stays on the street while the sprung body pitches and rolls.
+struct Handling {
+    bank: f32,
+    dive: f32,
+    bank_v: f32,
+    dive_v: f32,
+    skid: f32,
+    previous: vec4,
+    writing: bool,
+    head: i32,
+    from: [vec4; 96],
+    to: [vec4; 96],
+}
+
+fn handling() -> Handling {
+    let zero = vec4(0.0, 0.0, 0.0, 0.0)
+    Handling { bank: 0.0, dive: 0.0, bank_v: 0.0, dive_v: 0.0, skid: 0.0, previous: zero, writing: false, head: 0, from: [zero; 96], to: [zero; 96] }
+}
+
+fn suspension(mut g: Game, step: f32, turn: f32, drift: bool, velocity: f32, impact: bool) {
+    let v = abs(velocity)
+    let longitudinal = clamp((velocity - g.speed) / step, -31.0, 20.0)
+    let side = clamp(turn * v * 0.00121, -0.042, 0.042)
+    let pitch = longitudinal * 0.00094
+    g.chassis.bank_v += ((side - g.chassis.bank) * 92.0 - g.chassis.bank_v * 13.0) * step
+    g.chassis.dive_v += ((pitch - g.chassis.dive) * 107.0 - g.chassis.dive_v * 12.7) * step
+    if impact {
+        g.chassis.dive_v = -0.24
+    }
+    g.chassis.bank += g.chassis.bank_v * step
+    g.chassis.dive += g.chassis.dive_v * step
+    let drag = v > 5.8 && (drift || abs(g.slip) > 0.26 || longitudinal < -23.0)
+    if drag {
+        g.chassis.skid = min(1.0, g.chassis.skid + step * 9.8)
+        let pair = vec4(g.p.x, g.p.z, wave(g.yaw), cosine(g.yaw))
+        if !g.chassis.writing {
+            g.chassis.previous = pair
+            g.chassis.writing = true
+        }
+        if (pair.xy - g.chassis.previous.xy).len() > 0.41 {
+            let i = g.chassis.head
+            g.chassis.from[i] = g.chassis.previous
+            g.chassis.to[i] = pair
+            g.chassis.previous = pair
+            g.chassis.head = (i + 1) % 96
+        }
+    } else {
+        g.chassis.skid = decay(g.chassis.skid, step * 3.87)
+        g.chassis.writing = false
+    }
+}
+
+fn track_point(a: vec4, x: f32) -> vec3 {
+    let u = a.x + x * a.w - 1.463 * a.z
+    let v = a.y - x * a.z - 1.463 * a.w
+    street(u, v) + rise(if abs(lane(u)) > 7.0 && abs(lane(v)) > 7.0 {
+        0.172
+    } else {
+        0.018
+    })
+}
+
+fn tracks(mut b: [f32], g: Game) {
+    for i in 0i32..96i32 {
+        let a = g.chassis.from[i]
+        let d = g.chassis.to[i]
+        if a.zw.len() > 0.5 && (a.xy - g.p.xz).len() < 59.0 {
+            for j in 0i32..2i32 {
+                let s = (j.to_f32() * 2.0 - 1.0) * 0.936
+                quad(mut b, track_point(a, s - 0.109), track_point(a, s + 0.109), track_point(d, s + 0.109), track_point(d, s - 0.109), ink(0x201e24, 10.0))
+            }
+        }
+    }
+}

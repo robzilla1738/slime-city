@@ -1,0 +1,130 @@
+// Each address gets its own register. The same lot index is shared by
+// the static mesh generator and the walk-up doorway query.
+fn retail_type(x: f32, s: f32, seed: i32) -> i32 {
+    if abs(x) > 170.0 && seed % 4 != 0 || abs(x) >= 12.0 && seed % 3 != 0 {
+        return -1
+    }
+    4 + (seed + if s < 0.0 {
+        2
+    } else {
+        0
+    }) % 4
+}
+
+fn lot(p: vec3) -> i32 {
+    let col = ((p.x + 240.0) / 60.0).floor().trunc_i32()
+    let row = ((p.z + 180.0) / 60.0).floor().trunc_i32()
+    if col < 0 || col >= 8 || row < 0 || row >= 6 {
+        return -1
+    }
+    let face = if lane(p.x) > 0.0 {
+        0
+    } else {
+        1
+    }
+    let i = ((p.z - (row - 3).to_f32() * 60.0 - 11.04) / 12.64).floor().trunc_i32()
+    if i < 0 || i > 2 {
+        return -1
+    }
+    6 * (row * 8 + col) + face * 3 + i
+}
+
+fn retail_door(p: vec3) -> i32 {
+    let idx = lot(p)
+    if idx < 0 || abs(lane(p.x)) < 7.36 || abs(lane(p.x)) > 10.8 {
+        return -1
+    }
+    let id = idx / 6
+    let k = idx % 6 / 3
+    let i = idx % 3
+    let s = k.to_f32() * 2.0 - 1.0
+    let x = (id % 8 - 4).to_f32() * 60.0 + 30.0 + s * 19.0
+    let z = (id / 8 - 3).to_f32() * 60.0 + 17.36 + i.to_f32() * 12.64
+    if abs(p.z - z) > 2.4 || address(x, z) >= 0 {
+        return -1
+    }
+    retail_type(x, s, id * 13 + 57 + i * 31 + k * 101)
+}
+
+fn till(g: Game) -> i32 {
+    if g.inside < 4 {
+        max(0, g.inside)
+    } else {
+        4 + max(0, lot(g.outside))
+    }
+}
+
+fn closed_register(g: Game) -> bool {
+    g.city.registers[till(g)] > g.time
+}
+
+fn local_purchase(mut g: Game) {
+    let id = g.inside
+    let cost = match id {
+        4 => 12,
+        5 => 65,
+        6 => 32,
+        _ => 25,
+    }
+    if g.money < cost {
+        notice(mut g, 5)
+        return
+    }
+    if (id == 4 || id == 6) && g.hp >= 100.0 {
+        notice(mut g, 14)
+        return
+    }
+    if id == 7 && g.city.guide {
+        notice(mut g, 32)
+        return
+    }
+    g.money -= cost
+    if id == 5 {
+        g.city.outfit = (g.city.outfit + 1) % 6
+        reward(mut g, 31, 0)
+    } else if id == 7 {
+        g.city.guide = true
+        reward(mut g, 32, 0)
+    } else {
+        g.hp = min(100.0, g.hp + if id == 4 {
+            25.0
+        } else {
+            85.0
+        })
+        reward(mut g, 8, 0)
+    }
+}
+
+fn display_stock(mut b: [f32], id: i32) {
+    let p = vec3(-1.58, 1.23, 3.91)
+    if id == 4 {
+        let metal = ink(0x615b4b, 6.0)
+        block(mut b, p + rise(0.14), 1.12, 0.23, 0.51, metal)
+        block(mut b, p + rise(0.399) - dz(0.179), 1.09, 0.43, 0.134, flat(0x463638))
+        block(mut b, p + rise(0.64), 1.12, 0.196, 0.546, metal)
+        for i in 0i32..3i32 {
+            let u = p + dx((i.to_f32() - 1.0) * 0.326)
+            block(mut b, u + rise(0.511), 0.168, 0.144, 0.125, flat(0x211821))
+            oval(mut b, u + rise(0.313), vec3(0.074, 0.074, 0.074), 10, 6, flat(0xfff2ce))
+        }
+    } else if id == 6 {
+        block(mut b, p + rise(0.099), 0.97, 0.19, 0.581, ink(0xae7d49, 47.0))
+        for i in 0i32..12i32 {
+            let u = p + dx((i % 4).to_f32() * 0.195 - 0.3) + dz((i / 4).to_f32() * 0.177 - 0.177)
+            oval(mut b, u + rise(0.224), vec3(0.092, 0.09, 0.092), 8, 5, flat(if i % 3 == 0 {
+                0xb52e21
+            } else {
+                0xf29624
+            }))
+        }
+    } else {
+        for i in 0i32..5i32 {
+            let h = if id == 7 {
+                0.054
+            } else {
+                0.117
+            }
+            block(mut b, p + rise((i.to_f32() + 0.5) * h) + dx(wave(i.to_f32() * 2.0) * 0.068), 0.69, h, 0.45, flat(shade(i)))
+        }
+    }
+}

@@ -1,0 +1,208 @@
+// Section coordinates are visual proportions in the common prop frame.
+// Apply the grain in model space so the finish stays fixed as the prop turns.
+fn unwrap(mut b: [f32], start: i32, t: Basis) {
+    let inv = 1.0 / t.f.dot(t.f)
+    let mut j = start
+    let end = b[0].trunc_i32()
+    while j < end {
+        let m = b[j + 9]
+        if m >= 48.0 {
+            let delta = vec3(b[j], b[j + 1], b[j + 2]) - t.o
+            let n = vec3(b[j + 3], b[j + 4], b[j + 5])
+            let x = delta.dot(t.r) * inv
+            let y = delta.dot(t.u) * inv
+            let z = delta.dot(t.f) * inv
+            let side = abs(n.dot(t.r))
+            let top = abs(n.dot(t.u))
+            let cap = abs(n.dot(t.f)) > max(side, top)
+            let width = if m == 50.0 {
+                36.0
+            } else if m == 48.0 {
+                21.4
+            } else {
+                13.0
+            }
+            b[j + 10] = 0.33 + if cap {
+                x / width
+            } else {
+                z / width
+            }
+            b[j + 11] = 0.28 - if !cap && top > side {
+                x / width
+            } else {
+                y / width
+            }
+        }
+        j += 12
+    }
+}
+
+fn section(t: Basis, p: vec4, a: f32) -> vec3 {
+    let x = cosine(a)
+    let y = wave(a)
+    let r = x / (0.042 + abs(x)).sqrt()
+    let u = y / (0.042 + abs(y)).sqrt()
+    local(t, p.w * r, p.y + p.z * u, p.x)
+}
+
+fn loft(mut b: [f32], t: Basis, sections: [vec4], c: vec4) {
+    for j in 1usize..sections.len() {
+        let a = sections[j - 1]
+        let d = sections[j]
+        for i in 0i32..20i32 {
+            let angle = i.to_f32() * 0.31415927
+            let p = section(t, a, angle)
+            let q = section(t, a, angle + 0.31415927)
+            let r = section(t, d, angle + 0.31415927)
+            let s = section(t, d, angle)
+            quad(mut b, p, q, r, s, c)
+            if j == 1usize {
+                let center = local(t, 0.0, a.y, a.x)
+                quad(mut b, p, q, center, center, c)
+            }
+            if j + 1usize == sections.len() {
+                let center = local(t, 0.0, d.y, d.x)
+                quad(mut b, s, r, center, center, c)
+            }
+        }
+    }
+}
+
+fn contour(mut b: [f32], t: Basis, a: vec2, d: vec2, r: f32, c: vec4) {
+    rod(mut b, local(t, 0.0, a.y, a.x), local(t, 0.0, d.y, d.x), r * t.f.len(), c)
+}
+
+fn guard(mut b: [f32], t: Basis) {
+    let black = metal(0x24282c)
+    let grey = metal(0x515459)
+    let a = vec2(1.53, -5.39)
+    let d = vec2(5.97, -5.74)
+    let e = vec2(6.87, -5.34)
+    let f = vec2(7.29, -4.53)
+    contour(mut b, t, vec2(0.24, -2.48), vec2(0.36, -4.71), 0.285, black)
+    contour(mut b, t, vec2(0.36, -4.58), a, 0.285, black)
+    contour(mut b, t, a, d, 0.269, black)
+    contour(mut b, t, d, e, 0.277, black)
+    contour(mut b, t, e, f, 0.284, black)
+    contour(mut b, t, f, vec2(7.16, -2.05), 0.282, black)
+    contour(mut b, t, vec2(3.63, -2.49), vec2(4.04, -3.49), 0.364, grey)
+    contour(mut b, t, vec2(4.04, -3.49), vec2(3.92, -4.4), 0.286, grey)
+    contour(mut b, t, vec2(3.92, -4.4), vec2(3.55, -5.07), 0.163, grey)
+}
+
+fn handgrip(mut b: [f32], t: Basis) {
+    let frame = Basis { o: t.o, r: t.r, u: t.f, f: t.u * -1.0 }
+    let bands = [vec4(1.64, -0.37, 3.58, 1.32), vec4(2.87, -0.02, 3.21, 1.62), vec4(3.53, 0.15, 2.51, 1.68), vec4(4.38, 0.07, 2.28, 1.68), vec4(5.23, -0.18, 2.36, 1.64), vec4(5.84, -0.37, 2.56, 1.62), vec4(7.81, -0.93, 2.74, 1.78), vec4(9.93, -1.61, 2.67, 1.71), vec4(11.49, -1.85, 2.7, 1.66), vec4(11.97, -1.89, 2.97, 1.75)]
+    loft(mut b, frame, bands, grip(0x24292d))
+    let panel = lean(offset(t, 0.0, -8.47, -1.14), -0.268)
+    bevel(mut b, panel, 3.49, 6.14, 3.38, grip(0x30363c))
+    bevel(mut b, panel, 3.55, 5.73, 3.06, ink(0x26292e, 52.0))
+    for i in 0i32..8i32 {
+        let z = i.to_f32()
+        part(mut b, panel, 0.0, z * 0.68 - 2.73, -2.52, 1.71, 0.18, 0.41, grip(0x17191b))
+    }
+    pins(mut b, t, 1.78, -4.17, 0.86)
+    pins(mut b, t, 1.79, -10.18, -1.62)
+    let disk = Basis { o: local(t, 0.0, -7.61, -0.91), r: t.f, u: t.u, f: t.r }
+    barrel(mut b, disk, 0.91, 3.6, metal(0x41484b))
+    barrel(mut b, disk, 0.779, 3.63, grip(0x12151a))
+    part(mut b, lean(offset(t, 0.0, -7.61, -0.91), 0.6), 0.0, 0.0, 0.0, 3.66, 0.21, 1.31, metal(0xc79b58))
+}
+
+fn shoulder_stock(mut b: [f32], t: Basis, w: i32) {
+    let black = grip(0x232527)
+    let dark = metal(0x303338)
+    let alloy = metal(0x88755f)
+    let wood = ink(0xbb8254, 50.0)
+    if w == 1 {
+        let rings = [vec4(-27.1, -4.79, 5.18, 2.29), vec4(-26.41, -4.71, 5.29, 2.47), vec4(-22.0, -4.12, 5.06, 2.49), vec4(-16.0, -3.29, 4.18, 2.28), vec4(-13.0, -3.08, 3.64, 2.04), vec4(-11.0, -3.47, 3.23, 1.74), vec4(-9.21, -4.09, 3.11, 1.71), vec4(-7.63, -3.2, 2.81, 1.72), vec4(-5.32, -1.57, 2.46, 1.94), vec4(-4.32, -0.59, 2.75, 2.32)]
+        loft(mut b, t, rings, wood)
+        for i in 0i32..11i32 {
+            let z = i.to_f32() * 0.377 - 12.71
+            part(mut b, lean(offset(t, 0.0, -3.52, z), 0.51), 0.0, 0.0, 0.0, 3.64, 2.6, 0.081, metal(0x3a251c))
+        }
+        part(mut b, t, 0.0, -8.71, -22.15, 1.23, 1.35, 0.73, dark)
+        pins(mut b, t, 2.35, -2.11, -23.53)
+    } else {
+        barrel(mut b, offset(t, 0.0, 0.32, -13.11), 1.68, 17.4, dark)
+        barrel(mut b, offset(t, 0.0, 0.32, -5.63), 2.047, 1.6, black)
+        for i in 0i32..5i32 {
+            barrel(mut b, offset(t, 0.0, 0.32, -6.67 - i.to_f32() * 0.79), 1.732, 0.142, black)
+        }
+        let frame = lean(offset(t, 0.0, -3.89, -24.77), 0.39)
+        bevel(mut b, frame, 4.36, 10.34, 3.76, alloy)
+        bevel(mut b, offset(t, 0.0, 0.19, -19.84), 4.83, 4.54, 14.74, alloy)
+        bevel(mut b, offset(t, 0.0, 2.18, -19.65), 4.99, 1.29, 13.49, black)
+        bevel(mut b, lean(offset(t, 0.0, -4.8, -19.39), 0.45), 2.78, 1.54, 15.47, alloy)
+        bevel(mut b, offset(t, 0.0, -2.48, -14.13), 3.76, 2.8, 4.59, alloy)
+        bevel(mut b, offset(t, 0.0, -0.21, -21.96), 4.96, 1.53, 4.34, black)
+        bevel(mut b, offset(t, 0.0, -0.21, -21.96), 5.01, 0.671, 3.68, dark)
+        pins(mut b, t, 2.54, -0.28, -15.17)
+        pins(mut b, t, 2.27, -6.73, -25.13)
+        for i in 0i32..6i32 {
+            part(mut b, frame, 0.0, 0.56 * i.to_f32() - 2.97, 0.0, 4.48, 0.16, 2.08, dark)
+        }
+    }
+    let pad = offset(t, 0.0, -4.6, -27.65)
+    bevel(mut b, pad, 5.11, 11.18, 1.64, black)
+    for i in 0i32..15i32 {
+        part(mut b, pad, 0.0, i.to_f32() * 0.678 - 4.72, -0.86, 3.73, 0.27, 0.17, grip(0x0a0c10))
+    }
+}
+
+fn badge(mut b: [f32], t: Basis, w: i32, half: f32, width: f32) {
+    for i in 0i32..2i32 {
+        let s = i.to_f32() * 2.0 - 1.0
+        sheet(mut b, t.o + t.r * (s * half), t.f * (width * s * 0.5), t.u * (-0.0625 * width), ink(0xffffff, 33.0 + w.to_f32()))
+    }
+}
+
+fn hardware(mut b: [f32], t: Basis, w: i32, action: f32) {
+    let chrome = metal(0x80858b)
+    let black = metal(0x171b20)
+    let alloy = metal(0x88755f)
+    let brass = metal(0xd79f48)
+    let plate = offset(t, 0.0, 0.49, 5.86 - action * 2.06)
+    bevel(mut b, plate, 5.14, 1.87, 7.63, black)
+    bevel(mut b, offset(plate, 0.0, 0.0, -0.23), 5.17, 1.36, 6.55, chrome)
+    let x = if w == 1 {
+        2.62
+    } else {
+        2.69
+    }
+    part(mut b, plate, 0.0, 0.0, 0.0, x * 2.0, 0.67, 5.91, black)
+    part(mut b, plate, 2.71, -0.28, -2.51, 1.26, 0.85, 0.46, chrome)
+    barrel(mut b, offset(t, 0.0, 0.52, 15.62), 1.94, 1.33, black)
+    badge(mut b, offset(t, 0.0, -1.61, 6.23), w, 2.451, 7.62)
+    bevel(mut b, offset(t, 0.0, 0.029, -2.52), 5.23, 0.87, 2.2, black)
+    pins(mut b, t, 2.67, 0.0, -2.41)
+    part(mut b, lean(offset(t, 0.0, -0.66, -1.65), -0.52), 0.0, 0.0, 0.0, 5.48, 0.34, 2.45, chrome)
+    for i in 0i32..4i32 {
+        part(mut b, t, 0.0, -2.29, 11.0 + i.to_f32() * 0.83, 4.94, 0.63, 0.22, black)
+    }
+    if w == 2 {
+        let frame = lean(offset(t, 0.0, -3.31, 10.66), -0.15)
+        bevel(mut b, frame, 4.88, 3.36, 8.36, alloy)
+        bevel(mut b, offset(frame, 0.0, -1.72, 0.0), 5.08, 0.41, 8.81, black)
+        pins(mut b, t, 2.58, -2.96, 12.47)
+        for i in 0i32..2i32 {
+            let s = i.to_f32() * 2.0 - 1.0
+            let knob = Basis { o: local(t, 2.12 * s, 6.38, 5.67), r: t.f, u: t.u, f: t.r }
+            barrel(mut b, knob, 1.29, 1.71, black)
+            barrel(mut b, knob, 0.89, 1.91, chrome)
+            barrel(mut b, knob, 0.664, 1.98, black)
+            let trim = offset(t, s * 2.43, 1.41, 27.63)
+            bevel(mut b, trim, 0.37, 0.34, 21.59, metal(0x5c5147))
+        }
+        for i in 0i32..5i32 {
+            let p = offset(t, 0.0, -0.63, 18.94 + i.to_f32() * 4.16)
+            bevel(mut b, p, 5.26, 0.88, 3.58, black)
+            bevel(mut b, p, 5.31, 0.26, 2.84, chrome)
+        }
+        for i in 0i32..3i32 {
+            pins(mut b, t, 2.63, 0.84, 18.21 + i.to_f32() * 9.51)
+        }
+        bevel(mut b, offset(t, 0.0, 1.49, -4.56), 6.41, 1.14, 1.66, black)
+        part(mut b, t, 0.0, -0.1, 0.76, 5.07, 0.47, 0.47, brass)
+    }
+}

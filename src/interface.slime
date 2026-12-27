@@ -17,6 +17,21 @@ fn note(n: i32) -> str {
         15 => "Out of ammo  /  Visit Pacific Arms",
         16 => "Patrol evaded",
         17 => "Back on Russian Hill",
+        18 => "Golden hour",
+        19 => "Sun after rain",
+        20 => "Rain at blue hour",
+        21 => "Pacific daylight",
+        22 => "Driver alerted the patrol",
+        23 => "Witness calling the police",
+        24 => "Car taken unseen",
+        25 => "Lose the patrol before selling",
+        26 => "Stop the car to sell",
+        27 => "Vehicle sold   +$520",
+        28 => "Stolen car reported",
+        29 => "Wait for the next stop",
+        30 => "Powell line    /    F to get off at a stop",
+        31 => "Changed jacket",
+        32 => "Parked cars marked on map",
         _ => "",
     }
 }
@@ -32,10 +47,22 @@ fn offer(g: Game) -> str {
             "Pump shotgun   $400"
         } else if g.owned == 2 {
             "Carbine   $650"
+        } else if g.owned == 3 {
+            "Overlook rifle   $950"
+        } else if g.owned == 4 {
+            "Swift K SMG   $575"
         } else {
             "All ammo   $95"
         },
         2 => "Respray last car   $180",
+        4 => "Coffee   +25 HP   $12",
+        5 => "Change jacket   $65",
+        6 => "Groceries   +85 HP   $32",
+        7 => if g.city.guide {
+            "Parking guide owned"
+        } else {
+            "Parking guide   $25"
+        },
         _ => if g.job == 1 {
             "Hand over package"
         } else {
@@ -60,7 +87,98 @@ fn touch_pos(i: i32, w: f32, d: f32) -> vec2 {
     }
 }
 
+fn pad_visible(i: i32, g: Game) -> bool {
+    if g.map || g.pause {
+        return i == 9 || i == 10 && g.kit.trial == 0
+    }
+    if g.kit.inspect {
+        return i <= 2 || i == 4 || i >= 6 && i <= 8
+    }
+    if g.kit.trial == 2 {
+        return i == 2 || i == 8
+    }
+    if g.kit.trial == 1 {
+        return i <= 9
+    }
+    if tram(g.car) {
+        return i == 5 || i == 9 || i == 10 || i == 13
+    }
+    if i >= 14 {
+        return g.car < 0 && g.inside < 0
+    }
+    if i == 6 {
+        return g.car < 0 || g.car > 0 && g.city.taken[g.car] && distance(g.p, waypoint(8)) < 6.0
+    }
+    true
+}
+
+fn pad_point(i: i32, g: Game, w: f32, d: f32) -> vec2 {
+    if g.kit.inspect || g.kit.trial > 0 {
+        if g.kit.inspect {
+            return match i {
+                8 => vec2(w - 62.0, 216.0),
+                2 => vec2(w - 71.0, d - 135.0),
+                4 => vec2(w - 166.0, d - 135.0),
+                6 => vec2(125.0, d - 196.0),
+                7 => vec2(125.0, d - 73.0),
+                _ => vec2(54.0 + 142.0 * i.to_f32(), d - 135.0),
+            }
+        }
+        return match i {
+            0 => vec2(45.0, d - 121.0),
+            1 => vec2(187.0, d - 121.0),
+            2 => vec2(w - 67.0, d - 86.0),
+            3 => vec2(w - 163.0, d - 86.0),
+            4 => vec2(w - 67.0, d - 186.0),
+            5 => vec2(w - 163.0, d - 186.0),
+            6 => vec2(116.0, d - 181.0),
+            7 => vec2(116.0, d - 61.0),
+            8 => vec2(61.0, 150.0),
+            _ => vec2(w - 61.0, 150.0),
+        }
+    }
+    if i >= 11 {
+        return if i < 14 {
+            vec2(59.0 + (i - 11).to_f32() * 84.0, 234.0)
+        } else {
+            vec2(59.0 + (i - 14).to_f32() * 84.0, d - 240.0)
+        }
+    }
+    touch_pos(i, w, d)
+}
+
 fn touch_key(i: i32, g: Game) -> i32 {
+    if g.kit.inspect || g.kit.trial > 0 {
+        return match i {
+            0 => 37,
+            1 => 39,
+            2 => if g.kit.trial == 2 && !g.kit.inspect {
+                13
+            } else {
+                32
+            },
+            3 => 3,
+            4 => 81,
+            5 => 82,
+            6 => 38,
+            7 => 40,
+            8 => if g.kit.inspect {
+                73
+            } else {
+                66
+            },
+            _ => 80,
+        }
+    }
+    if i >= 11 {
+        return match i {
+            11 => 66,
+            12 => 73,
+            13 => 78,
+            14 => 67,
+            _ => 82,
+        }
+    }
     match i {
         0 => 37,
         1 => 39,
@@ -83,6 +201,35 @@ fn touch_key(i: i32, g: Game) -> i32 {
 }
 
 fn touch_name(i: i32, g: Game) -> str {
+    if g.kit.inspect || g.kit.trial > 0 {
+        return match i {
+            0 => "<",
+            1 => ">",
+            2 => if g.kit.inspect {
+                "PLAY"
+            } else if g.kit.trial == 2 {
+                "AGAIN"
+            } else {
+                "FIRE"
+            },
+            3 => "AIM",
+            4 => "GUN",
+            5 => "LOAD",
+            6 => "UP",
+            7 => "DN",
+            8 => "EXIT",
+            _ => "II",
+        }
+    }
+    if i >= 11 {
+        return match i {
+            11 => "PIER",
+            12 => "VIEW",
+            13 => "SKY",
+            14 => "CAM",
+            _ => "LOAD",
+        }
+    }
     match i {
         0 => "<",
         1 => ">",
@@ -126,10 +273,18 @@ fn touch_name(i: i32, g: Game) -> str {
 
 fn touch_input(mut g: Game, mut k: [f32], w: f32, d: f32, scale: f32) {
     if g.touch {
-        for i in 0i32..11i32 {
+        for i in 0i32..16i32 {
             let code = touch_key(i, g)
             k[code] = 0.0
         }
+        // A finger can change modes without lifting. Clear the old bindings too.
+        k[3] = 0.0
+        k[13] = 0.0
+        k[38] = 0.0
+        k[40] = 0.0
+        k[66] = 0.0
+        k[73] = 0.0
+        k[82] = 0.0
         k[67] = 0.0
         k[71] = 0.0
         k[81] = 0.0
@@ -139,8 +294,8 @@ fn touch_input(mut g: Game, mut k: [f32], w: f32, d: f32, scale: f32) {
         if k[id] > 0.0 || k[id + 3] > 0.0 {
             g.touch = true
             let point = vec2(k[id + 1], k[id + 2]) * (k[517] / scale)
-            for i in 0i32..11i32 {
-                if (point - touch_pos(i, w, d)).len() < 41.0 {
+            for i in 0i32..16i32 {
+                if pad_visible(i, g) && (point - pad_point(i, g, w, d)).len() < 40.0 {
                     let key = touch_key(i, g)
                     k[key] = 1.0
                     if k[id + 3] > 0.0 {
@@ -153,9 +308,9 @@ fn touch_input(mut g: Game, mut k: [f32], w: f32, d: f32, scale: f32) {
 }
 
 fn touch_pad(mut h: [f32], g: Game, w: f32, d: f32) {
-    for i in 0i32..11i32 {
-        let p = touch_pos(i, w, d)
-        if (i >= 9 || !g.pause && !g.map) && !(i == 6 && g.car >= 0) {
+    for i in 0i32..16i32 {
+        let p = pad_point(i, g, w, d)
+        if pad_visible(i, g) {
             let r = if i == 2 {
                 44.0
             } else if i >= 9 {
@@ -231,15 +386,15 @@ fn menu(mut h: [f32], g: Game, w: f32, d: f32) {
             letters(mut h, left + 39.0, l + 11.0, 15.0, 0xbfcbe0, 0.0, match i {
                 0 => "Delivery pickup & health",
                 1 => "Weapons & ammunition",
-                2 => "Vehicle resprays",
+                2 => "Resprays & stolen car sales",
                 _ => "Delivery drop & body armor",
             })
         }
         hint(mut h, left, top + 389.0, "M", "Close map")
     } else {
         heavy(mut h, x, y - 227.0, 68.0, LIME, 1.0, "PAUSED")
-        for i in 0i32..10i32 {
-            let l = y - 152.0 + i.to_f32() * 33.0
+        for i in 0i32..13i32 {
+            let l = y - 155.0 + i.to_f32() * 27.0
             let key = match i {
                 0 => "WASD",
                 1 => "SHIFT",
@@ -250,19 +405,25 @@ fn menu(mut h: [f32], g: Game, w: f32, d: f32) {
                 6 => "C",
                 7 => "R",
                 8 => "M",
-                _ => "T",
+                9 => "T",
+                10 => "I",
+                11 => "B",
+                _ => "N",
             }
             let text = match i {
                 0 => "Drive or walk  /  Arrow keys to steer or turn",
                 1 => "Boost or sprint",
                 2 => "Handbrake or shoot  /  Click to fire",
-                3 => "Enter or exit a vehicle  /  Leave shop",
+                3 => "Enter or exit  /  Hold to steal a car",
                 4 => "Enter shop or buy  /  G to rob at counter",
-                5 => "Look back or cycle guns  /  1 - 3 to select",
+                5 => "Look back or cycle guns  /  1 - 5 to select",
                 6 => "Switch camera  /  Drag to look around",
                 7 => "Reload  /  Visit Pacific Arms for more ammo",
                 8 => "City map  /  H to hide HUD  /  V for sound",
-                _ => "Return to Russian Hill",
+                9 => "Return to Russian Hill",
+                10 => "Inspect weapons  /  Drag to rotate",
+                11 => "Breakwater challenge  /  Right mouse to aim",
+                _ => "Cycle lighting  /  J for the skyline",
             }
             hint(mut h, x - 214.0, l, key, text)
         }
@@ -274,15 +435,46 @@ fn menu(mut h: [f32], g: Game, w: f32, d: f32) {
 }
 
 fn display(mut h: [f32], g: Game, e: Exposure, w: f32, d: f32) {
+    if g.kit.inspect {
+        bench_info(mut h, g, w, d)
+        if g.touch {
+            touch_pad(mut h, g, w, d)
+        }
+        return
+    }
     if g.map || g.pause {
         menu(mut h, g, w, d)
+        return
+    }
+    if g.kit.trial > 0 {
+        if using_scope(g) {
+            scope_hud(mut h, w, d)
+        }
+        trial_info(mut h, g, w, d)
+        if g.touch {
+            touch_pad(mut h, g, w, d)
+        }
         return
     }
     if g.photo {
         return
     }
+    if g.city.sky {
+        brand(mut h, 34.0, 47.0)
+        heavy(mut h, 34.0, 96.0, 24.0, WHITE, 0.0, "FINANCIAL DISTRICT")
+        let x = w * 0.5
+        rect(mut h, x - 256.0, d - 69.0, 512.0, 43.0, NIGHT, 0.77, 9.0)
+        hint(mut h, x - 243.0, d - 47.0, "DRAG", "Orbit")
+        hint(mut h, x - 119.0, d - 47.0, "UP / DN", "Height")
+        hint(mut h, x + 28.0, d - 47.0, "N", "Light")
+        hint(mut h, x + 122.0, d - 47.0, "J", "Street view")
+        return
+    }
     let x = w * 0.5
     let y = d * 0.5
+    if using_scope(g) {
+        scope_hud(mut h, w, d)
+    }
     let in_car = g.car >= 0
     let shop = g.inside >= 0
     let compact = w < 1024.0
@@ -296,6 +488,11 @@ fn display(mut h: [f32], g: Game, e: Exposure, w: f32, d: f32) {
     brand(mut h, 34.0, 47.0)
     if !shop {
         task(mut h, g, 32.0, 82.0)
+        if !g.touch && !compact && !tram(g.car) && route(g) == 0 && g.heat <= 0.0 && g.kit.zoom < 0.05 {
+            rect(mut h, 32.0, 151.0, 283.0, 36.0, NIGHT, 0.62, 6.0)
+            hint(mut h, 45.0, 169.0, "I", "Inspect")
+            hint(mut h, 150.0, 169.0, "B", "Pier challenge")
+        }
     } else {
         rect(mut h, 30.0, 87.0, 265.0, 58.0, NIGHT, 0.79, 6.0)
         heavy(mut h, 47.0, 116.0, 24.0, LIME, 0.0, store_name(g.inside))
@@ -306,7 +503,7 @@ fn display(mut h: [f32], g: Game, e: Exposure, w: f32, d: f32) {
         let l = w - 144.0 + i.to_f32() * 25.0
         star(mut h, l, 88.0, 13.0, NIGHT)
         star(mut h, l, 88.0, 10.4, if i < n {
-            if (g.time * 9.0).sin() > 0.0 {
+            if wave(g.time * 9.0) > 0.0 {
                 PINK
             } else {
                 BLUE
@@ -332,8 +529,17 @@ fn display(mut h: [f32], g: Game, e: Exposure, w: f32, d: f32) {
         } else {
             vitals(mut h, g, 31.0, 170.0)
         }
-        marker(mut h, g, e, w, d)
-        if in_car {
+        if g.kit.zoom < 0.05 {
+            marker(mut h, g, e, w, d)
+        }
+        if tram(g.car) {
+            heavy(mut h, w - 32.0, d - 76.0, 23.0, WHITE, 2.0, "POWELL LINE")
+            letters(mut h, w - 32.0, d - 46.0, 16.0, LIME, 2.0, if g.speed > 0.22 {
+                "In service"
+            } else {
+                "Boarding"
+            })
+        } else if in_car {
             if !g.touch {
                 speedo(mut h, g, w - 37.0, d - 40.0)
             } else {
@@ -341,33 +547,15 @@ fn display(mut h: [f32], g: Game, e: Exposure, w: f32, d: f32) {
             }
         } else {
             let t = if g.touch {
-                204.0
+                263.0
             } else {
                 d - 63.0
             }
             let i = g.weapon
-            heavy(mut h, w - 36.0, t - 52.0, 22.0, WHITE, 2.0, gun(i))
+            heavy(mut h, w - 36.0, t - 52.0, 22.0, WHITE, 2.0, model_name(i))
             number(mut h, w - 86.0, t, 46.0, WHITE, 2.0, 1.0, g.rounds[i], 2, "", "")
             number(mut h, w - 30.0, t + 7.0, 17.0, LIME, 2.0, 0.0, g.reserve[i], 1, "/ ", "")
-            if g.reload > 0.0 {
-                label(mut h, x - 43.0, y + 40.0, "RELOADING")
-            }
-            let target = if g.hit > 0.0 {
-                PINK
-            } else {
-                WHITE
-            }
-            for j in 0i32..4i32 {
-                let a = j.to_f32() * PI * 0.5 + if g.hit > 0.0 {
-                    0.78
-                } else {
-                    0.0
-                }
-                let v = 6.0 + g.fire * 18.0
-                line(mut h, x + a.cos() * v, y + a.sin() * v, x + a.cos() * (v + 6.0), y + a.sin() * (v + 6.0), NIGHT, 0.68, 3.4)
-                line(mut h, x + a.cos() * v, y + a.sin() * v, x + a.cos() * (v + 6.0), y + a.sin() * (v + 6.0), target, 1.0, 1.7)
-            }
-            circle(mut h, x, y, 1.6, target, 1.0, 0.0)
+            crosshair(mut h, g, x, y)
         }
     }
     let bottom = d - if g.touch {
@@ -379,8 +567,11 @@ fn display(mut h: [f32], g: Game, e: Exposure, w: f32, d: f32) {
     }
     if shop {
         if counter(g) {
+            if g.inside == 1 && g.owned < 5 {
+                prompt(mut h, x, bottom - 44.0, "R", "All ammo   $95")
+            }
             prompt(mut h, x, bottom, "E", offer(g))
-            prompt(mut h, x, bottom + 44.0, "G", if g.loot > 0.0 {
+            prompt(mut h, x, bottom + 44.0, "G", if closed_register(g) {
                 "Register empty"
             } else {
                 "Rob register"
@@ -388,16 +579,37 @@ fn display(mut h: [f32], g: Game, e: Exposure, w: f32, d: f32) {
         } else {
             prompt(mut h, x, bottom, "W", "Walk to the counter")
         }
+    } else if tram(g.car) {
+        prompt(mut h, x, bottom, "F", if g.speed < 0.22 {
+            "Leave cable car"
+        } else {
+            "Leave when stopped"
+        })
+    } else if in_car && g.city.taken[g.car] && distance(g.p, waypoint(8)) < 6.0 {
+        prompt(mut h, x, bottom, "E", "Sell car   +$520")
     } else if in_car && distance(g.p, waypoint(g.job)) < 17.0 && g.job < 2 {
         prompt(mut h, x, bottom, "F", "Stop and exit car")
     } else if !in_car {
         if doorway(g.p) >= 0 {
             prompt(mut h, x, bottom, "E", store_name(doorway(g.p)))
+        } else if nearby_tram(g) >= 0 {
+            prompt(mut h, x, bottom, "E", "Ride the Powell line")
         } else if nearest(g) >= 0 {
-            prompt(mut h, x, bottom, "F", "Enter car")
+            let id = nearest(g)
+            if id > 0 && !g.city.taken[id] {
+                prompt(mut h, x, bottom, "F", if g.cars[id].auto_drive {
+                    "Hold to take driver's car"
+                } else {
+                    "Hold to steal car"
+                })
+                rect(mut h, x - 101.0, bottom + 22.0, 202.0, 4.0, NIGHT, 0.87, 1.0)
+                rect(mut h, x - 101.0, bottom + 22.0, 202.0 * g.city.progress, 4.0, LIME, 1.0, 1.0)
+            } else {
+                prompt(mut h, x, bottom, "F", "Enter car")
+            }
         }
     }
-    if !g.touch && !compact {
+    if !g.touch && !compact && !tram(g.car) {
         rect(mut h, x - 243.0, d - 66.0, 486.0, 43.0, NIGHT, 0.63, 9.0)
         hint(mut h, x - 225.0, d - 44.5, "WASD", if in_car {
             "Drive"

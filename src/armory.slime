@@ -1,0 +1,197 @@
+// Exterior game props. All models share a wrist socket and are drawn
+// from the same mesh functions on the street and in the inspection viewer.
+fn mount(p: vec3, r: vec3, u: vec3, f: vec3, size: f32) -> Basis {
+    Basis { o: p, r: r * size, u: u * size, f: f * size }
+}
+
+fn offset(t: Basis, x: f32, y: f32, z: f32) -> Basis {
+    Basis { o: local(t, x, y, z), r: t.r, u: t.u, f: t.f }
+}
+
+fn lean(t: Basis, angle: f32) -> Basis {
+    let c = cosine(angle)
+    let s = wave(angle)
+    Basis { o: t.o, r: t.r, u: t.u * c - t.f * s, f: t.f * c + t.u * s }
+}
+
+fn cant(t: Basis, angle: f32) -> Basis {
+    let c = cosine(angle)
+    let s = wave(angle)
+    Basis { o: t.o, r: t.r * c + t.u * s, u: t.u * c - t.r * s, f: t.f }
+}
+
+fn metal(c: i32) -> vec4 {
+    ink(c, 48.0)
+}
+
+fn grip(c: i32) -> vec4 {
+    ink(c, 49.0)
+}
+
+// Rounded metal sections with separate end faces, and per-vertex
+// radial normals for uninterrupted highlights along the edges.
+fn barrel(mut b: [f32], t: Basis, r: f32, span: f32, c: vec4) {
+    let start = t.o - t.f * (span * 0.5)
+    let end = t.o + t.f * (span * 0.5)
+    let n = unit(t.f)
+    for j in 0i32..16i32 {
+        let a = j.to_f32() * TAU / 16.0
+        let p = (t.r * wave(a) + t.u * cosine(a)) * r
+        let q = (t.r * wave(a + 0.392699) + t.u * cosine(a + 0.392699)) * r
+        let x = unit(p)
+        let y = unit(q)
+        vertex(mut b, start + p, x, c, 0.0, 0.0)
+        vertex(mut b, start + q, y, c, 0.0, 0.0)
+        vertex(mut b, end + q, y, c, 0.0, 0.0)
+        vertex(mut b, start + p, x, c, 0.0, 0.0)
+        vertex(mut b, end + q, y, c, 0.0, 0.0)
+        vertex(mut b, end + p, x, c, 0.0, 0.0)
+        vertex(mut b, start, n * -1.0, c, 0.0, 0.0)
+        vertex(mut b, start + p, n * -1.0, c, 0.0, 0.0)
+        vertex(mut b, start + q, n * -1.0, c, 0.0, 0.0)
+        vertex(mut b, end, n, c, 0.0, 0.0)
+        vertex(mut b, end + p, n, c, 0.0, 0.0)
+        vertex(mut b, end + q, n, c, 0.0, 0.0)
+    }
+}
+
+fn bevel(mut b: [f32], t: Basis, w: f32, h: f32, d: f32, c: vec4) {
+    let x = t.r * (w * 0.5)
+    let y = t.u * (h * 0.5)
+    let z = t.f * (d * 0.5)
+    let bevel = min(w, h) * 0.155
+    let a = x - t.r * bevel
+    let l = y - t.u * bevel
+    for i in 0i32..2i32 {
+        let s = i.to_f32() * 2.0 - 1.0
+        sheet(mut b, t.o + x * s, l, z, c)
+        sheet(mut b, t.o + y * s, a, z, c)
+        sheet(mut b, t.o + z * s, a, y, c)
+        sheet(mut b, t.o + z * s, x, l, c)
+        for j in 0i32..2i32 {
+            let v = j.to_f32() * 2.0 - 1.0
+            let u = x * s + l * v
+            let q = a * s + y * v
+            quad(mut b, t.o + u - z, t.o + q - z, t.o + q + z, t.o + u + z, c)
+            quad(mut b, t.o + u + z, t.o + q + z, t.o + a * s + l * v + z, t.o + u + z, c)
+            quad(mut b, t.o + u - z, t.o + q - z, t.o + a * s + l * v - z, t.o + u - z, c)
+        }
+    }
+}
+
+fn pins(mut b: [f32], t: Basis, x: f32, y: f32, z: f32) {
+    let pin = Basis { o: local(t, 0.0, y, z), r: t.f, u: t.u, f: t.r }
+    barrel(mut b, pin, 0.27, 2.0 * x, metal(0x87909a))
+    barrel(mut b, pin, 0.135, 2.0 * x + 0.055, grip(0x101115))
+}
+
+fn rear_sight(mut b: [f32], t: Basis) {
+    for i in 0i32..2i32 {
+        let s = i.to_f32() * 2.0 - 1.0
+        bevel(mut b, offset(t, s * 0.89, 0.34, 0.0), 0.91, 0.93, 1.28, metal(0x222732))
+        part(mut b, t, s * 0.79, 0.47, -0.652, 0.233, 0.241, 0.064, ink(0xb3f9ce, 7.0))
+    }
+}
+
+fn prop_length(w: i32) -> f32 {
+    match w {
+        0 => 16.1,
+        3 => 76.14,
+        4 => 35.6,
+        1 => 67.3,
+        _ => 53.0,
+    }
+}
+
+fn weapon_mesh(mut b: [f32], t: Basis, w: i32, action: f32, reload: f32) {
+    let carbon = grip(0x292d32)
+    let black = metal(0x20242c)
+    let grey = metal(0x444954)
+    let orange = metal(0xcb7833)
+    let ivory = ink(0xcafc68, 7.0)
+    let first = b[0].trunc_i32()
+    if w == 0 {
+        sidearm(mut b, t, action, reload)
+    } else if w == 3 || w == 4 {
+        guard(mut b, t)
+        handgrip(mut b, t)
+        if w == 3 {
+            overlook(mut b, t, action, reload)
+        } else {
+            compact_auto(mut b, t, action, reload)
+        }
+    } else {
+        guard(mut b, t)
+        if w != 1 {
+            handgrip(mut b, t)
+        }
+        let wood = ink(0x985837, 50.0)
+        let skin = if w == 1 {
+            wood
+        } else {
+            metal(0x8f816e)
+        }
+        shoulder_stock(mut b, t, w)
+        hardware(mut b, t, w, action)
+        bevel(mut b, offset(t, 0.0, -0.37, 5.64), 4.81, 5.89, 20.9, black)
+        part(mut b, t, 0.0, 0.52, 5.53, 4.96, 2.48, 11.2, grey)
+        pins(mut b, t, 2.51, -1.36, 0.23)
+        pins(mut b, t, 2.51, -1.36, 12.4)
+        if w == 1 {
+            barrel(mut b, offset(t, 0.0, 0.31, 41.53), 1.415, 51.49, grey)
+            barrel(mut b, offset(t, 0.0, -2.36, 33.41), 1.172, 35.2, black)
+            barrel(mut b, offset(t, 0.0, 0.31, 67.31), 1.014, 0.08, grip(0x070708))
+            let pump = offset(t, 0.0, -2.5, 34.7 - action * 10.2)
+            bevel(mut b, pump, 5.42, 4.47, 18.44, wood)
+            for j in 0i32..13i32 {
+                bevel(mut b, offset(pump, 0.0, 0.0, j.to_f32() * 1.07 - 6.42), 5.56, 4.57, 0.204, metal(0x231614))
+            }
+            rear_sight(mut b, offset(t, 0.0, 2.58, 2.45))
+            for i in 0i32..10i32 {
+                part(mut b, t, 0.0, 1.84, 17.3 + i.to_f32() * 4.8, 0.52, 0.57, 0.77, black)
+            }
+            part(mut b, t, 0.0, 2.18, 41.58, 0.87, 0.24, 50.4, black)
+            barrel(mut b, offset(t, 0.0, -2.36, 51.49), 1.33, 1.41, grey)
+            bevel(mut b, offset(t, 0.0, -1.14, 49.63), 3.12, 5.69, 1.44, black)
+            part(mut b, t, 0.0, 1.72, 64.8, 0.46, 1.37, 1.07, orange)
+            for j in 0i32..4i32 {
+                let shell = Basis { o: local(t, -2.82, 0.0, 2.41 + j.to_f32() * 2.16), r: t.r, u: t.f, f: t.u }
+                barrel(mut b, shell, 0.895, 4.66, metal(0x8c2d20))
+                barrel(mut b, offset(shell, 0.0, 0.0, 2.14), 0.916, 0.81, metal(0xd59c52))
+            }
+        } else {
+            let magframe = lean(offset(t, 0.0, -8.23 - reload * 14.0, 11.55), 0.14 + reload * 0.33)
+            bevel(mut b, magframe, 3.69, 13.1, 6.71, carbon)
+            for j in 0i32..3i32 {
+                part(mut b, magframe, 0.0, -0.73, j.to_f32() * 1.74 - 1.74, 3.76, 9.62, 0.47, black)
+            }
+            bevel(mut b, offset(magframe, 0.0, -6.36, 0.0), 4.11, 1.25, 7.21, grey)
+            bevel(mut b, offset(t, 0.0, 0.0, 27.5), 5.0, 5.15, 24.1, skin)
+            for j in 0i32..11i32 {
+                let z = 17.5 + j.to_f32() * 2.01
+                part(mut b, t, 0.0, 0.0, z, 5.06, 1.5, 1.23, black)
+                part(mut b, t, 0.0, -2.64, z, 3.68, 0.39, 1.11, carbon)
+            }
+            for j in 0i32..30i32 {
+                part(mut b, t, 0.0, 2.82, -3.72 + j.to_f32() * 1.41, 3.11, 0.52, 0.92, black)
+            }
+            barrel(mut b, offset(t, 0.0, 0.41, 46.3), 1.13, 13.41, grey)
+            barrel(mut b, offset(t, 0.0, 0.41, 50.71), 1.53, 4.77, black)
+            barrel(mut b, offset(t, 0.0, 0.41, 53.11), 0.947, 0.066, grip(0x0b0c11))
+            for i in 0i32..3i32 {
+                part(mut b, t, 0.0, 0.42, 49.2 + 1.2 * i.to_f32(), 3.12, 0.68, 0.47, grey)
+            }
+            // Open optical hood with a luminous floating reticle.
+            let rail = offset(t, 0.0, 3.69, 5.5)
+            bevel(mut b, rail, 5.5, 1.4, 7.7, grey)
+            for j in 0i32..2i32 {
+                let s = j.to_f32() * 2.0 - 1.0
+                bevel(mut b, offset(rail, s * 2.12, 2.74, 0.0), 0.66, 4.89, 2.93, black)
+            }
+            bevel(mut b, offset(rail, 0.0, 5.06, 0.0), 4.7, 0.74, 2.87, black)
+            part(mut b, rail, 0.0, 2.77, 0.15, 0.159, 0.159, 0.18, ink(0xff4124, 7.0))
+            pins(mut b, rail, 2.87, 0.0, 0.0)
+        }
+    }
+    unwrap(mut b, first, t)
+}

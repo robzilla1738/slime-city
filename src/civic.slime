@@ -1,0 +1,400 @@
+// Local street state is intentionally separate from the saved inventory.
+const LOCALS: i32 = 96
+
+struct City {
+    taken: [bool; 27],
+    original: [Ride; 27],
+    return_in: [f32; 27],
+    target: i32,
+    progress: f32,
+    reporting: f32,
+    witness: i32,
+    bell: f32,
+    registers: [f32; 292],
+    outfit: i32,
+    guide: bool,
+    sky: bool,
+    azimuth: f32,
+    altitude: f32,
+}
+
+fn city_state() -> City {
+    City { taken: [false; 27], original: [car_at(0.0, 0.0, 0.0, 0.0, 0); 27], return_in: [0.0; 27], target: -1, progress: 0.0, reporting: 0.0, witness: -1, bell: 0.0, registers: [0.0; 292], outfit: 0, guide: false, sky: false, azimuth: 0.085, altitude: 349.0 }
+}
+
+fn tram(id: i32) -> bool {
+    id == 1 || id == 8
+}
+
+fn route(g: Game) -> i32 {
+    if g.job == 0 && g.car > 0 && g.city.taken[g.car] {
+        8
+    } else {
+        g.job
+    }
+}
+
+fn local_time(t: f32) -> f32 {
+    t - (t / 26.0).floor() * 26.0
+}
+
+fn stop_light(t: f32, vertical: bool) -> bool {
+    let time = local_time(t)
+    if vertical {
+        time >= 11.0
+    } else {
+        time < 13.0 || time >= 24.0
+    }
+}
+
+fn sighting(g: Game, c: Ride) -> i32 {
+    let mut id = -1
+    let mut nearest = 24.0
+    for i in 0i32..LOCALS {
+        let a = g.people[i]
+        let v = c.p - a.p
+        let d = v.len()
+        if a.down <= 0.0 && d < nearest && (d < 8.0 || v.dot(north(a.yaw)) > 0.16 * d) && sight_clear(a.p, c.p) {
+            nearest = d
+            id = i
+        }
+    }
+    id
+}
+
+fn cancel_attempt(mut g: Game) {
+    g.city.target = -1
+    g.city.progress = 0.0
+}
+
+// Press for the player's own vehicle. A second car must stay in reach
+// throughout a continuous hold. A stopped driver's reaction is immediate.
+fn takeover(mut g: Game, k: [f32], dt: f32) {
+    if g.car >= 0 || g.inside >= 0 || !held(k, 70) && !tap(k, 70) {
+        cancel_attempt(mut g)
+        return
+    }
+    let id = nearest(g)
+    if id <= 0 || g.city.taken[id] {
+        cancel_attempt(mut g)
+        if tap(k, 70) {
+            enter_ride(mut g)
+        }
+        return
+    }
+    if g.city.target != id {
+        cancel_attempt(mut g)
+        if !tap(k, 70) {
+            return
+        }
+        g.city.target = id
+    }
+    let c = g.cars[id]
+    g.cars[id].stop = 0.36
+    g.city.progress += dt * if c.auto_drive {
+        1.52
+    } else {
+        0.94
+    }
+    if g.city.progress < 1.0 {
+        return
+    }
+    let observer = sighting(g, c)
+    g.city.taken[id] = true
+    if c.auto_drive {
+        let v = lane(c.p.x)
+        let x = c.p.x - v + if v < 0.0 {
+            -9.0
+        } else {
+            9.0
+        }
+        let driver = 48 + id
+        g.people[driver].p = street(x, c.p.z)
+        g.people[driver].hp = 100.0
+        g.people[driver].down = 0.0
+        g.people[driver].alarm = 7.0
+        g.heat = min(40.0, g.heat + 16.0)
+        notice(mut g, 22)
+    } else if observer >= 0 {
+        g.city.witness = observer
+        g.city.reporting = 2.4
+        g.people[observer].alarm = 6.0
+        notice(mut g, 23)
+    } else {
+        notice(mut g, 24)
+    }
+    cancel_attempt(mut g)
+    enter_ride(mut g)
+}
+
+fn sell_car(mut g: Game) {
+    if g.heat > 0.0 || g.city.reporting > 0.0 {
+        notice(mut g, 25)
+        return
+    }
+    if abs(g.speed) > 1.5 {
+        notice(mut g, 26)
+        return
+    }
+    let id = g.car
+    enter_ride(mut g)
+    g.vehicle = 0
+    g.city.taken[id] = false
+    g.cars[id].p = street(0.0, 500.0)
+    g.cars[id].auto_drive = false
+    g.city.return_in[id] = 65.0
+    g.p = street(129.0, 30.0)
+    g.yaw = -PI * 0.5
+    g.follow = g.yaw
+    reward(mut g, 27, 520)
+}
+
+fn civic_tick(mut g: Game, dt: f32) {
+    if g.city.reporting > 0.0 {
+        g.city.reporting = decay(g.city.reporting, dt)
+        if g.city.reporting <= 0.0 {
+            g.city.witness = -1
+            g.heat = min(40.0, g.heat + 11.0)
+            notice(mut g, 28)
+        }
+    }
+    for i in 1i32..27i32 {
+        if g.city.return_in[i] > 0.0 {
+            g.city.return_in[i] = decay(g.city.return_in[i], dt)
+            if g.city.return_in[i] <= 0.0 {
+                let c = g.city.original[i]
+                let mut free = distance(g.p, c.p) > 36.0
+                for j in 0i32..27i32 {
+                    if distance(c.p, g.cars[j].p) < 5.0 {
+                        free = false
+                    }
+                }
+                if free {
+                    g.cars[i] = c
+                } else {
+                    g.city.return_in[i] = 4.0
+                }
+            }
+        }
+    }
+}
+
+fn nearby_tram(g: Game) -> i32 {
+    for k in 0i32..2i32 {
+        let i = 1 + k * 7
+        let c = g.cars[i]
+        if abs(c.speed) < 0.12 && abs(g.p.z - c.p.z) < 4.65 && abs(g.p.x - c.p.x) < 3.19 {
+            return i
+        }
+    }
+    -1
+}
+
+fn ride_transit(mut g: Game, id: i32) {
+    if tram(g.car) {
+        if abs(g.speed) > 0.22 {
+            notice(mut g, 29)
+            return
+        }
+        g.p = street(-9.1, g.p.z)
+        g.car = -1
+        g.speed = 0.0
+        g.cam = 0
+        g.yaw = PI * 0.5
+        g.follow = g.yaw
+    } else {
+        let c = g.cars[id]
+        g.car = id
+        g.yaw = PI
+        g.follow = PI
+        g.orbit = 0.0
+        g.tilt = 0.0
+        g.cam = 1
+        g.p = c.p
+        reset_action(mut g)
+        g.reload = 0.0
+        g.kit.pitch = 0.0
+        notice(mut g, 30)
+    }
+}
+
+fn populate(mut g: Game) {
+    for j in 0i32..2i32 {
+        let id = 1 + j * 7
+        g.cars[id] = car_at(-2.62, -82.0 + j.to_f32() * 180.0, PI, 0.0, 3)
+        g.cars[id].auto_drive = true
+        g.cars[id].stop = 5.8 + j.to_f32() * 2.0
+    }
+    for i in 0i32..27i32 {
+        if i == 9 || i == 15 || i == 21 {
+            g.cars[i].paint = 0xffbb0c
+        }
+        g.city.original[i] = g.cars[i]
+    }
+    // Pairs gather along Powell. The other commuters cross on the zebra stripes.
+    for i in 48i32..72i32 {
+        let j = i - 48
+        let side = if j / 2 % 2 == 0 {
+            1.0
+        } else {
+            -1.0
+        }
+        let z = if j < 8 {
+            -95.0 + (j / 2).to_f32() * 5.0
+        } else {
+            -161.0 + rand(j / 2 + 732) * 324.0
+        }
+        let street_x = if j < 16 {
+            0.0
+        } else {
+            ((j - 16) / 2 - 2).to_f32() * 60.0
+        }
+        g.people[i].p = street(street_x + side * (8.86 + (j % 2).to_f32() * 0.94), z + (j % 2).to_f32() * 0.39)
+        g.people[i].yaw = if j % 2 == 0 {
+            PI * 0.5 * side
+        } else {
+            -PI * 0.5 * side
+        }
+        g.people[i].wait = 6.0 + rand(j / 2 + 4) * 11.0
+    }
+    for i in 72i32..LOCALS {
+        let j = i - 72
+        let x = if j < 6 {
+            0.0
+        } else {
+            (j / 6 * 2 - 3).to_f32() * 60.0
+        }
+        let sign = if j % 2 == 0 {
+            -1.0
+        } else {
+            1.0
+        }
+        let z = (j % 6 - 3).to_f32() * 60.0 + 6.74
+        g.people[i].p = street(x + sign * 8.33, z)
+        g.people[i].yaw = -sign * PI * 0.5
+        g.people[i].pace = 1.78 + rand(i) * 0.3
+    }
+}
+
+fn walker_tick(mut g: Game, i: i32, dt: f32) {
+    let mut a = g.people[i]
+    a.alarm = decay(a.alarm, dt)
+    a.wait = decay(a.wait, dt)
+    let player = if g.inside < 0 {
+        g.p
+    } else {
+        g.outside
+    }
+    let dist = distance(a.p, player)
+    if g.heat > 0.0 && dist < 31.0 && sight_clear(a.p, player) || g.flash > 0.0 && dist < 46.0 {
+        a.alarm = max(a.alarm, 3.7)
+    }
+    let fleeing = a.alarm > 0.0
+    let mut moving = true
+    let mut pace = a.pace
+    if fleeing {
+        pace *= 2.74
+    }
+    if a.down > 0.0 {
+        a.down = decay(a.down, dt)
+        if a.down <= 0.0 {
+            a.hp = 100.0
+        }
+        moving = false
+    } else if g.city.witness == i && g.city.reporting > 0.0 {
+        moving = false
+        a.yaw = if player.x > a.p.x {
+            PI * 0.5
+        } else {
+            -PI * 0.5
+        }
+    } else if i >= 72 {
+        let x = lane(a.p.x)
+        let mut sign = if a.yaw > 0.0 {
+            1.0
+        } else {
+            -1.0
+        }
+        let phase = local_time(g.time)
+        if fleeing {
+            sign = if x < 0.0 {
+                -1.0
+            } else {
+                1.0
+            }
+        }
+        if abs(x) >= 8.85 && x * sign > 0.0 {
+            sign = -sign
+            a.wait = 3.2
+        }
+        a.yaw = PI * 0.5 * sign
+        // Only enter a crossing early in its protected interval. Once on
+        // the roadway finish crossing even if the signal changes.
+        if abs(x) > 7.28 && x * sign < 0.0 && (phase < 12.6 || phase > 15.46 || a.wait > 0.0 || fleeing) {
+            moving = false
+        }
+        if moving {
+            a.p = street(a.p.x + sign * dt * pace, a.p.z)
+        }
+    } else if !fleeing && a.wait > 0.0 {
+        moving = false
+    } else {
+        if fleeing && abs(a.p.z) < 173.0 {
+            a.yaw = if a.p.z < player.z {
+                PI
+            } else {
+                0.0
+            }
+            a.wait = 0.0
+        } else if abs(cosine(a.yaw)) < 0.8 {
+            a.yaw = if i % 3 == 0 {
+                PI
+            } else {
+                0.0
+            }
+        }
+        let sign = if cosine(a.yaw) > 0.0 {
+            1.0
+        } else {
+            -1.0
+        }
+        let z = lane(a.p.z) * sign
+        if abs(a.p.z) > 178.0 && a.p.z * sign > 0.0 {
+            a.yaw = PI - a.yaw
+        } else if !fleeing && z < -7.9 && z > -8.6 && stop_light(g.time, true) {
+            moving = false
+        } else {
+            let side = if lane(a.p.x) > 0.0 {
+                1.0
+            } else {
+                -1.0
+            }
+            let target = side * 9.25 + sign * 0.48
+            let offset = clamp(target - lane(a.p.x), -dt, dt)
+            a.p = street(a.p.x + offset, a.p.z + sign * dt * pace)
+        }
+    }
+    a.motion = if moving {
+        if fleeing {
+            1.14
+        } else {
+            0.74
+        }
+    } else {
+        0.0
+    }
+    if moving {
+        a.stride += dt * pace * if fleeing {
+            3.43
+        } else {
+            4.28
+        }
+    }
+    if a.down <= 0.0 && g.car >= 0 && !tram(g.car) && abs(g.speed) > 6.0 && dist < 1.56 {
+        a.down = 24.0
+        g.heat = min(40.0, g.heat + 14.0)
+        g.thud = 0.22
+        g.speed *= 0.82
+    }
+    g.people[i] = a
+}

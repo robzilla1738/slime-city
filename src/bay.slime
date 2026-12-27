@@ -52,7 +52,14 @@ fn paving(mut b: [f32]) {
     }
     for i in 0i32..5i32 {
         let p = vec3(i.to_f32() * 104.0 - 208.0, 0.0, 230.0)
-        block(mut b, p - rise(0.3), 18.0, 0.9, 65.0, flat(0x8e6c59))
+        block(mut b, p - rise(0.3), 18.0, 0.9, 65.0, ink(0x76634e, 47.0))
+        if i != 2 {
+            for j in 0i32..3i32 {
+                let berth = p + dz((j.to_f32() - 1.0) * 17.66)
+                block(mut b, berth + rise(2.84), 12.89, 5.67, 15.1, ink(0xd9c8ad, 66.0))
+                block(mut b, berth + rise(5.97), 13.31, 0.68, 15.64, ink(0xafada3, 67.0))
+            }
+        }
         for j in 0i32..9i32 {
             for k in 0i32..2i32 {
                 block(mut b, p + vec3(k.to_f32() * 18.0 - 9.0, -0.5, j.to_f32() * 8.0 - 32.0), 0.5, 3.0, 0.5, flat(0x724a41))
@@ -116,31 +123,15 @@ fn span(mut b: [f32]) {
 }
 
 fn horizon(mut b: [f32]) {
-    sheet(mut b, vec3(0.0, -1.2, 0.0), dx(2200.0), dz(2200.0), ink(0x123456, 8.0))
-    for i in 0i32..170i32 {
-        let a = i.to_f32() * 0.12
-        let x = if i < 65 {
-            305.0 + rand(i) * 117.0
-        } else {
-            a.sin() * 430.0
-        }
-        let z = if i < 65 {
-            rand(i + 77) * 404.0 - 192.0
-        } else {
-            -300.0 - rand(i + 914) * 119.0
-        }
-        let h = 55.0 + rand(i + 113) * 114.0
-        let p = vec3(x, h * 0.5 - 6.0, z)
-        block(mut b, p, 19.0, h + 11.0, 17.0, ink(0x8c8fa2, 9.0))
-        block(mut b, p + rise(h * 0.5 + 8.0), 12.0, 6.0, 10.0, flat(0x484360))
-    }
+    sheet(mut b, vec3(0.0, -1.2, 0.0), dx(3450.0), dz(3450.0), ink(0x123456, 8.0))
+    downtown_blocks(mut b)
     let tower = vec3(285.0, 0.0, 28.0)
     for k in 0i32..4i32 {
         let a = k.to_f32() * PI * 0.5
         let o = tower + north(a) * 21.0
-        quad(mut b, o + east(a) * 21.0, o - east(a) * 21.0, tower + rise(222.0), tower + rise(222.0), ink(0xf0ded1, 9.0))
+        quad(mut b, o + east(a) * 21.0, o - east(a) * 21.0, tower + rise(211.0), tower + rise(211.0), ink(0xfdeeda, 65.0))
     }
-    rod(mut b, tower + rise(215.0), tower + rise(249.0), 1.1, flat(0xffebb4))
+    rod(mut b, tower + rise(201.0), tower + rise(231.0), 1.1, flat(0xffebb4))
     // Moored sloops
     for i in 0i32..23i32 {
         let p = vec3(rand(i + 19) * 620.0 - 310.0, -1.0, 274.0 + rand(i + 81) * 142.0)

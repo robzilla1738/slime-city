@@ -72,7 +72,7 @@ fn frontage(mut b: [f32], p: vec3, dir: f32, shop: i32) {
         sheet(mut b, a + x * 0.88 - rise(0.37), z * 0.285, rise(0.119), c)
     }
     solid(mut b, p + rise(3.7), z * 5.9, rise(0.71), x * 0.33, flat(0x122531))
-    sheet(mut b, p + rise(3.7) + x * 0.35, z * 5.76, rise(-0.63), ink(0xffffff, 20.0 + shop.to_f32()))
+    sheet(mut b, p + rise(3.7) + x * 0.35, z * -5.76, rise(-0.63), ink(0xffffff, 20.0 + shop.to_f32()))
     sheet(mut b, p + rise(3.88) + x * 2.0, dx(1.57), rise(-0.49), ink(0xffffff, 20.0 + shop.to_f32()))
 }
 
@@ -86,7 +86,7 @@ fn bay_depth(u: f32, variant: i32) -> f32 {
     0.58 * clamp((0.17 - t) * 17.0, 0.0, 1.0)
 }
 
-fn wall(mut b: [f32], p: vec3, axis: vec3, out: vec3, w: f32, h: f32, key: i32, detail: bool) {
+fn wall(mut b: [f32], p: vec3, axis: vec3, out: vec3, w: f32, h: f32, key: i32, detail: bool, upper_only: bool) {
     let variant = key % 4
     let tint = match key / 4 % 5 {
         0 => 0xfff6e8,
@@ -101,7 +101,12 @@ fn wall(mut b: [f32], p: vec3, axis: vec3, out: vec3, w: f32, h: f32, key: i32, 
     } else {
         1
     }
-    for j in 0i32..2i32 {
+    let first = if upper_only {
+        1
+    } else {
+        0
+    }
+    for j in first..2i32 {
         let low = if j == 0 {
             1.0
         } else {
@@ -127,10 +132,15 @@ fn wall(mut b: [f32], p: vec3, axis: vec3, out: vec3, w: f32, h: f32, key: i32, 
             } else {
                 bay_depth(v, variant)
             }
-            let pa = a + out * da + rise((1.0 - low) * h)
-            let pl = l + out * dl + rise((1.0 - low) * h)
-            let qa = pa + rise((low - high) * h)
-            let ql = pl + rise((low - high) * h)
+            let scale = if upper_only {
+                h / 0.735
+            } else {
+                h
+            }
+            let pa = a + out * da + rise(h - low * scale)
+            let pl = l + out * dl + rise(h - low * scale)
+            let qa = pa + rise((low - high) * scale)
+            let ql = pl + rise((low - high) * scale)
             let n = unit(out - axis * ((dl - da) / ((v - u) * w)))
             vertex(mut b, pa, n, mat, u, low)
             vertex(mut b, pl, n, mat, v, low)
@@ -154,23 +164,30 @@ fn victorian(mut b: [f32], p: vec3, s: f32, seed: i32, floors: i32, store: i32, 
     let o = p - x * 9.51
     block(mut b, o + rise(h * 0.5 - 1.55), 18.92, h + 3.0, 12.52, flat(0x776957))
     block(mut b, o + rise(h), 19.49, 0.24, 12.76, cream)
-    block(mut b, o + rise(h + 0.177), 19.35, 0.11, 12.66, flat(0x473f37))
+    block(mut b, o + rise(h + 0.177), 19.35, 0.11, 12.66, ink(0xe0e0ce, 67.0))
     block(mut b, o + rise(h + 0.44), 2.1, 1.12, 1.8, flat(0x67645d))
-    let off = if store < 0 {
+    let retail = retail_type(p.x, s, seed)
+    let shops = store < 0 && retail >= 4
+    let off = if shops {
+        4.22
+    } else if store < 0 {
         0.0
     } else {
         3.76
     }
-    wall(mut b, p + rise(off) - x * 0.008, z, x, 12.62, h - off, key, detail)
+    wall(mut b, p + rise(off) - x * 0.008, z, x, 12.62, h - off, key, detail, off > 0.0)
     for j in 0i32..2i32 {
         let side = j.to_f32() * 2.0 - 1.0
         for i in 0i32..2i32 {
             let center = o + dz(side * 6.31) + dx((i.to_f32() - 0.5) * 9.5)
-            wall(mut b, center - rise(1.46), dx(-side), dz(side), 9.51, h + 1.46, key + 1, false)
+            wall(mut b, center - rise(1.46), dx(-side), dz(side), 9.51, h + 1.46, key + 1, false, false)
         }
     }
     if store >= 0 {
         frontage(mut b, p, s, store)
+    }
+    if shops {
+        shop_row(mut b, p, s, retail - 4, detail)
     }
     let iron = flat(0x272622)
     if detail {
@@ -178,7 +195,7 @@ fn victorian(mut b: [f32], p: vec3, s: f32, seed: i32, floors: i32, store: i32, 
         rod(mut b, pipe - rise(1.04), pipe + rise(h), 0.062, iron)
         if key % 4 >= 2 {
             for j in 0i32..2i32 {
-                let a = p + rise(h * (0.324 + j.to_f32() * 0.346)) + x * 0.48
+                let a = p + rise(off + (h - off) * (0.324 + j.to_f32() * 0.346)) + x * 0.48
                 block(mut b, a, 1.08, 0.107, 4.32, iron)
                 block(mut b, a + x * 0.53 + rise(0.98), 0.041, 0.055, 4.32, iron)
                 for k in 0i32..21i32 {
@@ -187,7 +204,7 @@ fn victorian(mut b: [f32], p: vec3, s: f32, seed: i32, floors: i32, store: i32, 
                 if j == 0 {
                     for k in 0i32..13i32 {
                         let a1 = k.to_f32() / 13.0
-                        block(mut b, a + z * (a1 * 3.16 - 1.58) + rise(h * 0.346 * a1), 0.71, 0.041, 0.273, iron)
+                        block(mut b, a + z * (a1 * 3.16 - 1.58) + rise((h - off) * 0.346 * a1), 0.71, 0.041, 0.273, iron)
                     }
                 }
             }
@@ -235,14 +252,20 @@ fn district(mut b: [f32], id: i32) {
             let num = seed + i * 31 + k * 101
             if abs(u) > 170.0 && store < 0 && num % 4 != 0 {
                 let h = 9.0 + rand(num) * 28.0
-                block(mut b, p - dx(s * 9.51) + rise(h * 0.5 - 1.6), 19.05, h + 3.2, 12.65, ink(tint(num), 9.0))
-                block(mut b, p - dx(s * 9.51) + rise(h), 19.24, 0.41, 12.69, flat(0xffe6d5))
+                block(mut b, p - dx(s * 9.51) + rise(h * 0.5 - 1.6), 19.05, h + 3.2, 12.65, ink(0xebe8de, 64.0 + (num % 3).to_f32()))
+                block(mut b, p - dx(s * 9.51) + rise(h), 19.24, 0.41, 12.69, ink(0xe9ecef, 67.0))
             } else {
                 victorian(mut b, p, s, num, 1 + num % 3, store, detail)
             }
         }
         let l = street(a, z + 11.5)
         lamp(mut b, l, s)
+        let node = street(a, if k == 0 {
+            z + 51.87
+        } else {
+            z + 8.13
+        })
+        traffic_lights(mut b, node, s)
         let foot = street(a, z + 38.0)
         palm(mut b, foot, 11.5 + rand(seed + k) * 6.0, seed + k)
         if abs(a) < 90.0 {
@@ -258,7 +281,11 @@ fn district(mut b: [f32], id: i32) {
                 cable(mut b, pole + rise(9.0), pole + rise(9.0) - dx(16.0), 3.6)
             }
             // Twin green street blades
-            sheet(mut b, l + vec3(-s * 1.12, 3.61, -0.14), dx(1.24), rise(-0.26), ink(0xffffff, 28.0))
+            sheet(mut b, l + vec3(-s * 1.12, 3.61, -0.14), dx(1.24), rise(-0.26), ink(0xffffff, if abs(a) < 9.0 {
+                29.0
+            } else {
+                28.0
+            }))
             block(mut b, l + vec3(s * 0.22, 0.54, 2.0), 0.55, 1.0, 0.55, flat(0x245856))
             block(mut b, l + vec3(s * 0.22, 1.08, 2.0), 0.6, 0.15, 0.6, flat(0x1d332f))
         }
@@ -279,5 +306,50 @@ pub fn construct(id: i32, mut b: [f32]) {
     }
     if id == 50 {
         block(mut b, rise(0.0), 6000.0, 6000.0, 6000.0, ink(0xffffff, 11.0))
+    }
+}
+
+// Shop windows sit behind projecting stonework. Keep the lintel level
+// while extending the footings below the downhill edge of the block.
+fn shop_row(mut b: [f32], p: vec3, s: f32, variant: i32, detail: bool) {
+    let x = dx(s)
+    let z = dz(s)
+    let trim = flat(match variant {
+        0 => 0x57151a,
+        1 => 0x1f2323,
+        2 => 0x123932,
+        _ => 0x483122,
+    })
+    let brass = flat(0xbd9c67)
+    let top = p + rise(4.32)
+    solid(mut b, p + rise(1.36), x * 0.11, rise(2.96), z * 6.31, trim)
+    sheet(mut b, p + x * 0.14 + rise(2.19), z * 6.24, rise(-2.05), ink(0xffffff, 53.0 + variant.to_f32()))
+    solid(mut b, top + x * 0.17, z * 6.31, rise(0.135), x * 0.34, trim)
+    if !detail {
+        return
+    }
+    solid(mut b, top + x * 0.52, z * 6.31, rise(0.032), x * 0.034, brass)
+    for i in 0i32..2i32 {
+        let e = i.to_f32() * 2.0 - 1.0
+        let edge = p + z * (e * 6.13)
+        solid(mut b, edge + rise(1.41) + x * 0.13, x * 0.21, rise(2.88), z * 0.17, flat(0x998979))
+        solid(mut b, edge + rise(4.01) + x * 0.21, x * 0.28, rise(0.11), z * 0.28, flat(0xc5b6a0))
+        let ledge = p + z * (e * 3.67) + rise(3.1)
+        let w = z * 2.23
+        sheet(mut b, ledge + x * 0.71, w, x * 0.65 - rise(0.234), trim)
+        sheet(mut b, ledge + x * 1.36 - rise(0.335), w, rise(0.107), trim)
+        sheet(mut b, ledge + x * 1.369 - rise(0.41), w, rise(0.021), brass)
+        solid(mut b, ledge + x * 0.38 + rise(0.045), w, x * 0.048, rise(0.025), ink(0xffdca7, 7.0))
+        solid(mut b, p + z * (e * 1.04) + x * 0.2 + rise(1.65), z * 0.052, x * 0.081, rise(1.58), trim)
+    }
+    if variant % 2 == 0 {
+        let sign = p + z * 4.7 + x * 1.57 + rise(4.62)
+        block(mut b, sign, 3.15, 0.73, 0.162, trim)
+        block(mut b, sign + rise(0.393), 3.19, 0.08, 0.19, brass)
+        block(mut b, sign - rise(0.393), 3.19, 0.08, 0.19, brass)
+        for j in 0i32..2i32 {
+            let v = j.to_f32() * 2.0 - 1.0
+            sheet(mut b, sign + dz(v * 0.085), dx(-v * 1.56), rise(-0.35), ink(0xffffff, 31.0 + variant.to_f32() * 0.5))
+        }
     }
 }

@@ -83,6 +83,10 @@ fn store_name(i: i32) -> str {
         0 => "PIER  39   DELI",
         1 => "PACIFIC   ARMS",
         2 => "SUNSET   AUTO",
+        4 => "CAFFE ROMA",
+        5 => "GOLDEN STATE",
+        6 => "BAY MARKET",
+        7 => "BEACON BOOKS",
         _ => "JUNE'S   MART",
     }
 }
@@ -90,7 +94,7 @@ fn store_name(i: i32) -> str {
 @export("prints")
 pub fn prints(mut h: [f32]) {
     h[0] = 1.0
-    for i in 0i32..16i32 {
+    for i in 0i32..19i32 {
         let y = i.to_f32() * 128.0
         let bg = match i {
             0 => 0xce3928,
@@ -120,8 +124,49 @@ pub fn prints(mut h: [f32]) {
         if i == 5 {
             print_at(mut h, 512.0, y + 63.0, 100.0, 0xfff3dc, 1.0, 0.0, 0.0, 35.0, 0.0, " VELOCE")
         }
+        if i == 6 || i == 7 {
+            rect(mut h, 0.0, y, 1024.0, 128.0, 0x361d14, 1.0, 0.0)
+            print_at(mut h, 512.0, y + 65.0, 94.0, 0xffdf9a, 1.0, 1.0, 0.0, 10.0, 0.0, if i == 6 {
+                "POWELL  &  BAY"
+            } else {
+                "MARKET  ST"
+            })
+        }
+        if i == 9 {
+            rect(mut h, 0.0, y, 1024.0, 128.0, 0x115757, 1.0, 0.0)
+            print_at(mut h, 512.0, y + 64.0, 101.0, 0xfffff4, 1.0, 0.0, 0.0, 13.0, 0.0, "POWELL  ST")
+        }
+        if i == 11 || i == 12 {
+            rect(mut h, 0.0, y, 1024.0, 128.0, if i == 11 {
+                0xb72020
+            } else {
+                0x093634
+            }, 1.0, 0.0)
+            print_at(mut h, 512.0, y + 64.0, 102.0, 0xffefcf, 1.0, 1.0, 0.0, 12.0, 0.0, if i == 11 {
+                "CAFFE ROMA"
+            } else {
+                "BAY MARKET"
+            })
+        }
         if i == 8 {
             print_at(mut h, 512.0, y + 63.0, 95.0, 0xfff3dc, 1.0, 0.0, 0.0, 15.0, 0.0, "BAY   ST")
+        }
+        if i == 18 {
+            rect(mut h, 0.0, y, 1024.0, 128.0, 0xffc735, 1.0, 0.0)
+            print_at(mut h, 512.0, y + 63.0, 112.0, 0x1e1812, 1.0, 1.0, 0.0, 39.0, 0.0, "T A X I")
+        }
+        if i == 16 || i == 17 {
+            print_at(mut h, 512.0, y + 63.0, 98.0, 0xffd89e, 1.0, 1.0, 0.0, 13.0, 0.0, if i == 16 {
+                "GOLDEN STATE"
+            } else {
+                "BEACON BOOKS"
+            })
+        }
+        if i >= 13 && i < 16 {
+            rect(mut h, 0.0, y, 1024.0, 128.0, 0x22262b, 1.0, 0.0)
+            print_at(mut h, 37.0, y + 66.0, 90.0, 0xb4bbc1, 0.0, 1.0, -0.06, 6.0, 0.0, model_name(i - 13))
+            print_at(mut h, 982.0, y + 48.0, 43.0, 0xc4cbce, 2.0, 0.0, 0.0, 6.0, 0.0, "PACIFIC ARMS")
+            print_at(mut h, 982.0, y + 92.0, 31.0, 0xa4a9ab, 2.0, 0.0, 0.0, 4.0, 0.0, "SAN FRANCISCO   CA")
         }
         if i == 10 {
             for j in 0i32..4i32 {

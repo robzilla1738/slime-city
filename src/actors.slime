@@ -39,9 +39,17 @@ fn tailor(mut b: [f32], right: vec3, a: vec3, d: vec3, wa: f32, wd: f32, ra: f32
     }
 }
 
-fn person(mut b: [f32], p: vec3, a: f32, t: f32, move: f32, id: i32, weapon: i32, close: bool) {
+fn person(mut b: [f32], p: vec3, a: f32, t: f32, move: f32, id: i32, armed: bool, close: bool, right_hand: vec3, left_hand: vec3) {
     let f = north(a)
     let r = east(a)
+    let start = b[0].trunc_i32()
+    let resident = if id == 0 || id % 5 == 0 {
+        40.0
+    } else if id % 2 == 0 {
+        57.0
+    } else {
+        58.0
+    }
     let swing = wave(t) * move
     let hip = p + rise(0.916 + abs(swing) * 0.037)
     let shoulder = hip + rise(0.593) + f * (0.039 + 0.074 * move)
@@ -53,8 +61,18 @@ fn person(mut b: [f32], p: vec3, a: f32, t: f32, move: f32, id: i32, weapon: i32
         4 => 0x79adc9,
         _ => 0xffb652,
     }
-    let jacket = ink(color, 40.0)
-    let denim = ink(0xffffff, 40.0)
+    let jacket = ink(if resident == 40.0 {
+        color
+    } else if id % 4 < 2 {
+        0xffffff
+    } else {
+        0x9bbce1
+    }, if resident == 40.0 {
+        resident
+    } else {
+        resident + 2.0 * (id / 2 % 3).to_f32()
+    })
+    let denim = ink(0xffffff, resident)
     let black = flat(0x141419)
     let detail = if close {
         14
@@ -73,12 +91,18 @@ fn person(mut b: [f32], p: vec3, a: f32, t: f32, move: f32, id: i32, weapon: i32
     tailor(mut b, r, collar, neck + rise(0.048), 0.085, 0.094, 0.114, 0.117, 242.0, 242.0, 143.0, 95.0, 46.0, denim, detail)
     tailor(mut b, r, neck + rise(0.048), upper, 0.094, 0.084, 0.117, 0.12, 242.0, 242.0, 95.0, 22.0, 51.0, denim, detail)
     tailor(mut b, r, upper, upper + rise(0.032), 0.084, 0.001, 0.12, 0.001, 242.0, 242.0, 22.0, 3.0, 30.0, denim, detail)
-    if close {
+    if resident == 57.0 {
+        let hair = flat(0x261f21)
+        oval(mut b, upper - f * 0.043 - rise(0.046), vec3(0.127, 0.116, 0.12), 10, 6, hair)
+        oval(mut b, upper - f * 0.088 - rise(0.123), vec3(0.114, 0.124, 0.097), 8, 5, hair)
+    }
+    if close && resident == 40.0 {
         let hood = shoulder - f * 0.096
         tailor(mut b, r, hood - rise(0.087), hood + rise(0.045), 0.065, 0.131, 0.071, 0.096, 244.0, 244.0, 235.0, 174.0, 71.0, denim, 14)
         tailor(mut b, r, hood + rise(0.045), hood + rise(0.129), 0.131, 0.081, 0.096, 0.035, 244.0, 244.0, 174.0, 134.0, 56.0, denim, 14)
         solid(mut b, upper + f * 0.13 - rise(0.044), r * 0.082, rise(0.009), f * 0.071, black)
     }
+        // The shop uses the same collection as the player and inspection view.
     for j in 0i32..2i32 {
         let s = j.to_f32() * 2.0 - 1.0
         let leg = hip + r * (s * 0.087)
@@ -91,27 +115,46 @@ fn person(mut b: [f32], p: vec3, a: f32, t: f32, move: f32, id: i32, weapon: i32
         solid(mut b, sole, r * 0.069, rise(0.017), f * 0.127, black)
         let arm = shoulder + r * (s * 0.192) - rise(0.047)
         let mut hand = arm - rise(0.598) + f * (0.091 - s * swing * 0.369) + r * (s * 0.062)
-        if weapon >= 0 {
-            hand = shoulder + r * (0.157 + s * 0.041) + f * (0.541 - 0.078 * s) - rise(0.137)
+        if armed {
+            hand = if j == 0 {
+                left_hand
+            } else {
+                right_hand
+            }
         }
-        let elbow = (arm + hand) * 0.5 - f * 0.092 - rise(0.091) + r * (s * 0.047)
+        let joint = (arm + hand) * 0.5
+        let bend = max(0.004, 0.121 - (arm - hand).dot(arm - hand) * 0.25).sqrt()
+        let elbow = if armed {
+            joint - rise(bend) + r * (s * 0.064)
+        } else {
+            joint - f * 0.092 - rise(0.091) + r * (s * 0.047)
+        }
         tailor(mut b, r, hand, elbow, 0.051, 0.071, 0.053, 0.071, 240.0 + s * 202.0, 240.0 + s * 169.0, 565.0, 399.0, 23.0, jacket, detail)
         tailor(mut b, r, elbow, arm, 0.071, 0.093, 0.071, 0.1, 240.0 + s * 169.0, 240.0 + s * 126.0, 399.0, 222.0, 27.0, jacket, detail)
         tailor(mut b, r, arm, arm + rise(0.093) - r * (s * 0.036), 0.093, 0.016, 0.1, 0.02, 240.0 + s * 126.0, 240.0 + s * 96.0, 222.0, 198.0, 16.0, jacket, detail)
-        oval(mut b, hand - rise(0.035), vec3(0.053, 0.085, 0.062), 6, 4, black)
-    }
-    if weapon >= 0 {
-        let hand = shoulder + r * 0.174 + f * 0.51 - rise(0.051)
-        let l = if weapon == 0 {
-            0.185
+        let skin = if resident == 57.0 {
+            flat(0x9b654e)
+        } else if resident == 58.0 {
+            flat(0xd59575)
         } else {
-            0.454
+            black
         }
-        solid(mut b, hand + f * (l - 0.102), r * 0.043, rise(0.075), f * l, black)
-        solid(mut b, hand - rise(0.088), r * 0.042, rise(0.108), f * 0.048, black)
-        if weapon > 0 {
-            solid(mut b, hand + f * 0.231 - rise(0.086), r * 0.047, rise(0.046), f * 0.131, flat(0x754135))
-            solid(mut b, hand - f * 0.239, r * 0.062, rise(0.089), f * 0.216, black)
+        oval(mut b, hand - rise(0.035), vec3(0.053, 0.085, 0.062), 6, 4, skin)
+    }
+    if id > 0 && id % 5 != 0 && !armed {
+        let height = if resident == 57.0 {
+            0.892 + rand(id) * 0.063
+        } else {
+            0.924 + rand(id) * 0.118
+        }
+        let width = 0.87 + rand(917 + id) * 0.28
+        let mut n = start
+        let end = b[0].trunc_i32()
+        while n < end {
+            b[n] = p.x + (b[n] - p.x) * width
+            b[n + 1] = p.y + (b[n + 1] - p.y) * height
+            b[n + 2] = p.z + (b[n + 2] - p.z) * width
+            n += 12
         }
     }
 }
@@ -130,7 +173,14 @@ fn interior(mut b: [f32], store: i32) {
     for j in 0i32..12i32 {
         block(mut b, vec3(0.0, 4.95, j.to_f32() - 5.5), 9.98, 0.129, 0.08, ink(0x5e584c, 7.0))
     }
-    let goods = ink(0xffffff, 41.0 + store.to_f32())
+    let goods = ink(0xffffff, if store >= 4 {
+        72.0 + store.to_f32()
+    } else {
+        41.0 + store.to_f32()
+    })
+    if store >= 4 {
+        display_stock(mut b, store)
+    }
     for i in 0i32..2i32 {
         let s = i.to_f32() * 2.0 - 1.0
         let x = dx(4.13 * s)
@@ -154,7 +204,13 @@ fn interior(mut b: [f32], store: i32) {
         block(mut b, vec3(i.to_f32() * 8.4 - 4.2, 3.42, 0.0), 0.069, 0.116, 12.0, neon)
         block(mut b, vec3(0.0, 3.45, i.to_f32() * 11.71 - 5.86), 9.8, 0.099, 0.15, neon)
     }
-    sheet(mut b, vec3(0.0, 2.904, 5.875), dx(3.62), rise(-0.462), ink(0xffffff, 20.0 + store.to_f32()))
+    sheet(mut b, vec3(0.0, 2.904, 5.875), dx(3.62), rise(-0.462), ink(0xffffff, match store {
+        4 => 31.0,
+        5 => 36.0,
+        6 => 32.0,
+        7 => 37.0,
+        _ => 20.0 + store.to_f32(),
+    }))
     sheet(mut b, vec3(0.0, 1.26, -5.9), dx(1.6), rise(1.26), ink(0x886588, 7.0))
     sheet(mut b, vec3(0.0, 2.85, -5.84), dx(-1.4), rise(-0.35), ink(0xffffff, 28.0))
     for j in 0i32..4i32 {
@@ -165,11 +221,39 @@ fn interior(mut b: [f32], store: i32) {
     block(mut b, vec3(0.0, 1.005, 3.47), 6.91, 0.073, 0.06, neon)
     block(mut b, vec3(1.33, 1.408, 3.99), 0.65, 0.43, 0.48, dark)
     block(mut b, vec3(1.33, 1.452, 3.73), 0.52, 0.273, 0.045, ink(0x5ff7ce, 7.0))
+    if store == 1 {
+        for j in 0i32..2i32 {
+            let x = (j.to_f32() - 0.5) * 3.64
+            block(mut b, vec3(x, 1.66, 5.64), 3.18, 1.44, 0.086, flat(0x14191f))
+            for k in 0i32..9i32 {
+                block(mut b, vec3(x, 1.05 + k.to_f32() * 0.15, 5.55), 3.17, 0.027, 0.069, flat(0x635441))
+            }
+            block(mut b, vec3(x, 2.35, 5.51), 3.19, 0.033, 0.08, ink(0xffdf98, 7.0))
+        }
+        for i in 0i32..5i32 {
+            let position = match i {
+                0 => vec3(-1.21, 1.61, 3.92),
+                1 => vec3(-2.17, 1.47, 5.35),
+                2 => vec3(-2.11, 2.03, 5.35),
+                3 => vec3(1.32, 2.03, 5.35),
+                _ => vec3(1.79, 1.47, 5.35),
+            }
+            let scale = if i == 3 {
+                0.019
+            } else {
+                0.022
+            }
+            let t = mount(position, dz(-1.0), rise(1.0), dx(1.0), scale)
+            weapon_mesh(mut b, t, i, 0.0, 0.0)
+        }
+        block(mut b, vec3(-1.1, 1.258, 3.92), 0.86, 0.079, 0.37, flat(0x151821))
+        block(mut b, vec3(-1.21, 1.375, 3.92), 0.11, 0.21, 0.08, flat(0x181c21))
+    }
     if store == 0 {
         block(mut b, vec3(-1.02, 1.44, 3.78), 0.71, 0.44, 0.58, flat(0xe2b877))
         block(mut b, vec3(-1.02, 1.45, 3.78), 0.13, 0.46, 0.59, ivory)
     }
-    person(mut b, vec3(0.0, 0.0, 4.92), PI, 0.0, 0.0, store + 6, -1, true)
+    person(mut b, vec3(0.0, 0.0, 4.92), PI, 0.0, 0.0, store + 6, false, true, rise(0.0), rise(0.0))
 }
 
 fn crowd(mut b: [f32], g: Game, eye: vec3, f: vec3) {
@@ -183,12 +267,16 @@ fn crowd(mut b: [f32], g: Game, eye: vec3, f: vec3) {
             } else {
                 0.0
             })
-            auto(mut b, p, c.yaw, c.model, c.paint, c.speed < 1.0, c.roll, d < 13.0)
+            if tram(i) {
+                cable_car(mut b, c, d < 25.0)
+            } else {
+                auto(mut b, p, c.yaw, c.model, c.paint, c.speed < 1.0, c.roll, d < 13.0, rise(0.0))
+            }
             if i >= 27 {
                 let t = basis(p, c.yaw)
                 part(mut b, t, 0.0, 1.468, 0.0, 1.35, 0.108, 0.24, flat(0x232131))
                 if c.hull > 0.0 {
-                    let red = (g.time * 21.0).sin() > 0.0
+                    let red = wave(g.time * 21.0) > 0.0
                     part(mut b, t, -0.413, 1.596, 0.0, 0.51, 0.159, 0.28, ink(if red {
                         0xff173d
                     } else {
@@ -206,16 +294,29 @@ fn crowd(mut b: [f32], g: Game, eye: vec3, f: vec3) {
             }
         }
     }
-    for i in 0i32..48i32 {
+    for i in 0i32..LOCALS {
         let a = g.people[i]
         let q = a.p - eye
         if q.len() < 61.0 && q.dot(f) > -2.0 && a.down <= 0.0 {
-            let v = a.p + rise(if abs(lane(a.p.z)) > 7.0 {
+            let v = a.p + rise(if abs(lane(a.p.x)) > 7.0 && abs(lane(a.p.z)) > 7.0 {
                 0.16
             } else {
                 0.0
             })
-            person(mut b, v, a.yaw, g.time * 5.27 * a.pace, 0.8, i + 1, -1, q.len() < 23.0)
+            let chatting = a.motion == 0.0 && a.wait > 0.0 && i < 72 && i % 2 == 0
+            let call = g.city.witness == i
+            let fwd = north(a.yaw)
+            let side = east(a.yaw)
+            let hand = if call {
+                v + rise(1.677) + side * 0.128
+            } else {
+                v + rise(1.196 + wave(a.stride + g.time * 3.3) * 0.092) + fwd * 0.364 + side * 0.173
+            }
+            let off = v + rise(0.87) - side * 0.254 + fwd * 0.033
+            if call {
+                solid(mut b, hand, side * 0.018, rise(0.09), fwd * 0.043, flat(0x121217))
+            }
+            person(mut b, v, a.yaw, a.stride, a.motion, i + 1, call || chatting, q.len() < 16.0, hand, off)
         }
     }
 }

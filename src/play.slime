@@ -3,14 +3,15 @@ pub fn capacity(k: i32) -> i32 {
     match k {
         0 => 131072,
         1 => 3200000,
-        2 => 32,
+        2 => 72,
         3 => 160000,
         4 => 544,
         5 => 2048,
         6 => 64,
         7 => 2048,
         8 => 1024,
-        9 => 2048,
+        9 => 2432,
+        11 => 18,
         _ => 51,
     }
 }
@@ -23,7 +24,37 @@ fn data(mut u: [f32], i: i32, p: vec3, w: f32) {
 }
 
 fn update(mut g: Game, k: [f32], dt: f32) {
-    if tap(k, 77) && g.inside < 0 {
+    if g.kit.inspect {
+        inspect_tick(mut g, k, dt)
+        return
+    }
+    if g.kit.trial > 0 && (tap(k, 66) || tap(k, 27)) {
+        close_range(mut g)
+        g.pause = false
+        return
+    }
+    if g.city.sky || tap(k, 74) && g.inside < 0 && g.kit.trial == 0 && g.busted <= 0.0 && !g.map && !g.pause {
+        if tap(k, 74) || tap(k, 27) || k[512] > 0.0 {
+            g.city.sky = !g.city.sky
+            cancel_attempt(mut g)
+            return
+        }
+        if tap(k, 78) {
+            g.kit.weather = (g.kit.weather + 1) % 4
+        }
+        if tap(k, 72) {
+            g.photo = !g.photo
+        }
+        let drag = if held(k, 1) {
+            k[513] * 0.004
+        } else {
+            0.0
+        }
+        g.city.azimuth = angle(g.city.azimuth + (k[39] - k[37]) * dt * 0.65 + drag)
+        g.city.altitude = clamp(g.city.altitude + (k[38] - k[40]) * dt * 108.0, 196.0, 482.0)
+        return
+    }
+    if tap(k, 77) && g.inside < 0 && g.kit.trial == 0 {
         g.map = !g.map
         g.pause = false
     }
@@ -47,13 +78,32 @@ fn update(mut g: Game, k: [f32], dt: f32) {
     if g.map || g.pause {
         return
     }
+    if tap(k, 73) && g.busted <= 0.0 {
+        g.kit.inspect = true
+        g.kit.spin = 1.35
+        g.kit.bank = -0.26
+        g.kit.item = g.weapon
+        g.kit.demo = 0.0
+        return
+    }
+    if tap(k, 78) {
+        g.kit.weather = (g.kit.weather + 1) % 4
+        if g.kit.trial == 0 {
+            let id = 18 + g.kit.weather
+            notice(mut g, id)
+        }
+    }
+    if tap(k, 66) && g.busted <= 0.0 {
+        open_range(mut g)
+        return
+    }
+    if g.kit.trial > 0 {
+        range_tick(mut g, k, dt)
+        return
+    }
     g.time += dt
-    g.fire = decay(g.fire, dt)
-    g.shake = decay(g.shake, dt)
-    g.hit = decay(g.hit, dt)
-    g.flash = decay(g.flash, dt)
+    action_tick(mut g, dt)
     g.harm = decay(g.harm, dt)
-    g.loot = decay(g.loot, dt)
     g.linger = decay(g.linger, dt)
     if g.busted > 0.0 {
         g.busted = decay(g.busted, dt)
@@ -67,8 +117,17 @@ fn update(mut g: Game, k: [f32], dt: f32) {
         notice(mut g, 17)
         return
     }
-    interact(mut g, k)
-    if g.car >= 0 {
+    civic_tick(mut g, dt)
+    let on_foot = g.car < 0 && g.inside < 0
+    if on_foot {
+        takeover(mut g, k, dt)
+    }
+    if !on_foot || !(tap(k, 70) || held(k, 70)) {
+        interact(mut g, k)
+    }
+    if tram(g.car) {
+        g.orbit = angle(g.orbit + k[513] * 0.005)
+    } else if g.car >= 0 {
         if tap(k, 67) {
             g.cam = (g.cam + 1) % 3
         }
@@ -106,6 +165,12 @@ fn update(mut g: Game, k: [f32], dt: f32) {
 }
 
 fn camera(g: Game, aspect: f32, w: f32, d: f32) -> Exposure {
+    if g.city.sky {
+        return panorama(g, aspect, w, d)
+    }
+    if g.kit.inspect || first_view(g) {
+        return eye_view(g, aspect, w, d)
+    }
     let driving = g.car >= 0
     let inside = g.inside >= 0
     let yaw = if driving {
@@ -130,7 +195,11 @@ fn camera(g: Game, aspect: f32, w: f32, d: f32) -> Exposure {
         3.19
     }
     if far {
-        back = 8.92
+        back = if tram(g.car) {
+            11.75
+        } else {
+            8.92
+        }
     }
     if hood {
         back = -1.76
@@ -155,7 +224,9 @@ fn camera(g: Game, aspect: f32, w: f32, d: f32) -> Exposure {
             }
         }
     }
-    let high = if far {
+    let high = if tram(g.car) {
+        4.59
+    } else if far {
         3.7
     } else if hood {
         1.22
@@ -175,8 +246,10 @@ fn camera(g: Game, aspect: f32, w: f32, d: f32) -> Exposure {
         e
     }
     let j = g.shake * 0.153
-    eye += rise(high + hill + g.tilt * back + (g.time * 97.0).sin() * j) + r * ((g.time * 113.0).sin() * j)
-    let focus = if far {
+    eye += rise(high + hill + g.tilt * back + wave(g.time * 97.0) * j) + r * (wave(g.time * 113.0) * j)
+    let focus = if tram(g.car) {
+        1.95
+    } else if far {
         1.36
     } else if driving {
         0.79
@@ -200,7 +273,12 @@ fn camera(g: Game, aspect: f32, w: f32, d: f32) -> Exposure {
     } else {
         0.0
     }
-    let look = unit(f - rise(tilt + g.tilt + correction))
+    let pitch = if driving {
+        0.0
+    } else {
+        g.kit.pitch + g.kit.kick * 0.039
+    }
+    let look = unit(f - rise(tilt + g.tilt + correction - pitch))
     let up = cross(look, r)
     let right = east(g.cars[g.vehicle].yaw)
     let target = if driving {
@@ -215,7 +293,7 @@ fn camera(g: Game, aspect: f32, w: f32, d: f32) -> Exposure {
         0.62
     } else {
         0.08
-    }, 0.0, w, d) }
+    }, 0.0, w, d), flare: vec4(0.0, 0.0, 0.0, 0.0) }
 }
 
 fn visible(mut list: [f32], e: Exposure, aspect: f32, inside: bool) {
@@ -251,12 +329,25 @@ fn visible(mut list: [f32], e: Exposure, aspect: f32, inside: bool) {
 
 fn render(mut b: [f32], g: Game, e: Exposure) {
     b[0] = 1.0
+    if g.city.sky {
+        return
+    }
+    if g.kit.inspect {
+        turntable(mut b, g)
+        return
+    }
+    if g.kit.trial > 0 {
+        plate_rack(mut b, g)
+        armed(mut b, g, e, g.p)
+        return
+    }
     if g.inside >= 0 {
         interior(mut b, g.inside)
     } else {
+        tracks(mut b, g)
         crowd(mut b, g, e.eye.xyz, e.front.xyz)
-        if g.job >= 2 {
-            ring(mut b, g.job)
+        if route(g) >= 2 {
+            ring(mut b, route(g))
         }
     }
     let curb = if g.inside < 0 && abs(lane(g.p.x)) > 7.0 && abs(lane(g.p.z)) > 7.0 {
@@ -265,24 +356,22 @@ fn render(mut b: [f32], g: Game, e: Exposure) {
         0.0
     }
     let p = g.p + rise(curb)
-    if g.car >= 0 {
+    if tram(g.car) {
+        cable_car(mut b, g.cars[g.car], true)
+    } else if g.car >= 0 {
         let c = g.cars[g.car]
-        auto(mut b, p, g.yaw, c.model, c.paint, g.brake, c.roll, true)
-    } else if (e.eye.xyz - p).dot(e.front.xyz) < -0.85 {
-        person(mut b, p, g.yaw, g.stride, g.bob, 0, if g.inside >= 0 {
-            -1
+        auto(mut b, p, g.yaw, c.model, c.paint, g.brake, c.roll, true, vec3(g.chassis.bank, g.chassis.dive, g.steer * 0.44))
+    } else if !first_view(g) && (e.eye.xyz - p).dot(e.front.xyz) < -0.85 {
+        let t = weapon_pose(g, e, p)
+        let right = local(t, 0.0, -6.59, if g.weapon == 1 {
+            -6.9
         } else {
-            g.weapon
-        }, true)
-        if g.flash > 0.0 && g.inside < 0 {
-            let a = p + rise(1.456) + east(g.yaw) * 0.17 + north(g.yaw) * if g.weapon == 0 {
-                0.91
-            } else {
-                1.35
-            }
-            oval(mut b, a, vec3(0.105, 0.115, 0.175), 7, 4, ink(0xffee81, 7.0))
-            rod(mut b, a, g.beam, 0.01, ink(0xffd34c, 7.0))
-        }
+            -0.66
+        })
+        person(mut b, p, g.yaw, g.stride, g.bob, g.city.outfit * 5, g.inside < 0, true, right, support_hand(t, g))
+    }
+    if g.car < 0 && g.inside < 0 {
+        armed(mut b, g, e, p)
     }
 }
 
@@ -290,21 +379,83 @@ fn render(mut b: [f32], g: Game, e: Exposure) {
 pub fn frame(mut g: Game, mut k: [f32], mut u: [f32], mut list: [f32], mut b: [f32], mut h: [f32], w: f32, d: f32, elapsed: f32) -> f32 {
     let dt = clamp(elapsed, 0.0, 0.1)
     let scale = min(w / 556.0, min(max(w / 1280.0, 0.62 * d / 720.0), d / 720.0))
-    if k[518] > 0.0 { g.touch = true }
+    if k[518] > 0.0 {
+        g.touch = true
+    }
     let width = w / scale
     let height = d / scale
     touch_input(mut g, mut k, width, height, scale)
     update(mut g, k, dt)
+    // Tell the device bridge when relative mouse movement is useful.
+    k[540] = if !g.pause && !g.map && !g.kit.inspect && (g.kit.trial == 1 || g.kit.trial == 0 && g.car < 0 && g.kit.first && !g.city.sky) {
+        1.0
+    } else {
+        0.0
+    }
     let e = camera(g, w / d, w, d)
     data(mut u, 0, e.eye.xyz, e.eye.w)
     data(mut u, 4, e.right.xyz, e.right.w)
     data(mut u, 8, e.up.xyz, e.up.w)
-    data(mut u, 12, e.front.xyz, 0.0)
-    data(mut u, 16, e.light.xyz, 0.0)
-    data(mut u, 20, e.anchor.xyz, 0.0)
+    data(mut u, 12, e.front.xyz, if g.kit.inspect {
+        1.0
+    } else {
+        0.0
+    })
+    data(mut u, 16, if g.kit.weather == 3 && !g.kit.inspect && (g.inside < 0 || g.kit.trial > 0) {
+        unit(vec3(-0.54, 0.86, -0.37))
+    } else {
+        e.light.xyz
+    }, 0.0)
+    data(mut u, 20, e.anchor.xyz, e.anchor.w)
     data(mut u, 24, e.ride.xyz, e.ride.w)
-    data(mut u, 28, e.effects.xyz, e.effects.w)
+    let outside = !g.kit.inspect && (g.inside < 0 || g.kit.trial > 0)
+    data(mut u, 28, vec3(e.effects.x, if outside {
+        g.kit.weather.to_f32()
+    } else {
+        0.0
+    }, w), d)
+    if g.flash > 0.0 && outside && (g.car < 0 || g.kit.trial > 0) {
+        let t = weapon_pose(g, e, g.p)
+        data(mut u, 32, local(t, 0.0, 0.27, prop_length(g.weapon) + 3.0), g.flash * 17.8)
+    } else {
+        data(mut u, 32, rise(0.0), 0.0)
+    }
     visible(mut list, e, w / d, g.inside >= 0)
+    if g.city.sky {
+        for i in 0i32..51i32 {
+            list[i] = if i == 49 {
+                3.0
+            } else {
+                2.0
+            }
+        }
+        list[51] = 0.0
+    }
+    if g.kit.inspect || g.kit.trial > 0 {
+        for i in 0i32..51i32 {
+            list[i] = if !g.kit.inspect && i >= 48 {
+                2.0
+            } else {
+                0.0
+            }
+        }
+        list[51] = if g.kit.inspect {
+            2.0
+        } else {
+            3.0
+        }
+    }
+    list[52] = 0.0
+    if outside && g.kit.weather > 0 {
+        // A second, half-resolution uniform block drives the reflected view.
+        list[52] = 1.0
+        for i in 0i32..36i32 {
+            u[i + 36] = u[i]
+        }
+        u[55] = 1.0
+        u[66] = max(1.0, (w * 0.5).floor())
+        u[67] = max(1.0, (d * 0.5).floor())
+    }
     render(mut b, g, e)
     h[0] = 1.0
     display(mut h, g, e, width, height)
